@@ -1,0 +1,494 @@
+#[path = "../locales/en.rs"]
+mod en;
+mod session;
+use gtk::{
+    Align, Box as Row, Button, Label,
+    Orientation::{Horizontal, Vertical},
+    gdk, glib,
+    prelude::*,
+};
+use immich_swipe::storage::Login;
+use session::{Action, Event};
+use std::time::Duration;
+
+fn main() -> glib::ExitCode {
+    let app = gtk::Application::builder()
+        .application_id("io.github.itshalti.ImmichSwipe")
+        .build();
+    app.connect_activate(build);
+    app.run()
+}
+fn label(text: &str, class: &str) -> Label {
+    let l = Label::new(Some(text));
+    l.add_css_class(class);
+    l.set_wrap(true);
+    l
+}
+fn button(text: &str, class: &str) -> Button {
+    let b = Button::with_label(text);
+    b.add_css_class(class);
+    b
+}
+fn build(app: &gtk::Application) {
+    if let Some(window) = app.active_window() {
+        window.present();
+        return;
+    }
+    let (tx, rx) = session::start();
+    build_ui(app, tx, rx);
+}
+fn build_ui(
+    app: &gtk::Application,
+    tx: std::sync::mpsc::Sender<Action>,
+    rx: std::sync::mpsc::Receiver<Event>,
+) {
+    let css = gtk::CssProvider::new();
+    css.load_from_string(include_str!("style.css"));
+    gtk::style_context_add_provider_for_display(
+        &gdk::Display::default().unwrap(),
+        &css,
+        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+    );
+    let window = gtk::ApplicationWindow::builder()
+        .application(app)
+        .title("Immich Swipe")
+        .default_width(980)
+        .default_height(740)
+        .build();
+    let pages = gtk::Stack::new();
+    pages.set_hhomogeneous(false);
+    pages.set_vhomogeneous(false);
+    let login = Row::new(Vertical, 14);
+    login.set_halign(Align::Center);
+    login.set_valign(Align::Center);
+    login.add_css_class("card");
+    login.append(&label("IMMICH SWIPE", "brand"));
+    login.append(&label("Connect your library", "heading"));
+    login.append(&label(en::INTRO, "muted"));
+    let url = gtk::Entry::builder()
+        .placeholder_text("https://photos.example.com")
+        .build();
+    let key = gtk::PasswordEntry::builder()
+        .placeholder_text("API key")
+        .show_peek_icon(true)
+        .build();
+    login.append(&url);
+    login.append(&key);
+    login.append(&label(en::ACCESS, "muted"));
+    let connect = button("Connect", "keep");
+    login.append(&connect);
+    let message = label(en::SECURITY, "warning");
+    login.append(&message);
+    let scroll = gtk::ScrolledWindow::builder().child(&login).build();
+    pages.add_named(&scroll, Some("login"));
+    let review = Row::new(Vertical, 12);
+    for side in ["margin-top", "margin-bottom", "margin-start", "margin-end"] {
+        review.set_property(side, 18i32)
+    }
+    let top = Row::new(Horizontal, 12);
+    top.append(&label("IMMICH SWIPE", "brand"));
+    let name = Label::new(None);
+    name.set_hexpand(true);
+    name.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+    top.append(&name);
+    let change = button("Connection", "plain");
+    top.append(&change);
+    review.append(&top);
+    let stage = gtk::Stack::new();
+    stage.set_vexpand(true);
+    stage.add_css_class("stage");
+    stage.set_overflow(gtk::Overflow::Hidden);
+    let picture = gtk::Picture::new();
+    picture.set_content_fit(gtk::ContentFit::Contain);
+    let video = gtk::Video::new();
+    video.set_autoplay(true);
+    let empty = label(en::BUSY, "muted");
+    stage.add_named(&picture, Some("picture"));
+    stage.add_named(&video, Some("video"));
+    stage.add_named(&empty, Some("empty"));
+    review.append(&stage);
+    let status = label("", "muted");
+    review.append(&status);
+    let actions = Row::new(Horizontal, 12);
+    actions.set_halign(Align::Center);
+    let trash = button("←   Trash", "trash");
+    let undo = button("Undo", "plain");
+    let keep = button("Keep   →", "keep");
+    let retry = button("Retry", "plain");
+    let skip = button("Skip", "plain");
+    for b in [&trash, &undo, &keep, &retry, &skip] {
+        actions.append(b)
+    }
+    review.append(&actions);
+    pages.add_named(&review, Some("review"));
+    window.set_child(Some(&pages));
+    login.set_sensitive(false);
+    connect.connect_clicked({
+        let (url, key, login, tx, message) = (
+            url.clone(),
+            key.clone(),
+            login.clone(),
+            tx.clone(),
+            message.clone(),
+        );
+        move |_| {
+            login.set_sensitive(false);
+            message.set_text("Connecting…");
+            let _ = tx.send(Action::Connect(Login {
+                address: url.text().trim().into(),
+                key: key.text().trim().into(),
+            }));
+        }
+    });
+    key.connect_activate({
+        let b = connect.clone();
+        move |_| b.emit_clicked()
+    });
+    url.connect_changed({
+        let key = key.clone();
+        move |_| key.set_text("")
+    });
+    for (b, action) in [
+        (&trash, Action::Trash),
+        (&keep, Action::Keep),
+        (&undo, Action::Undo),
+        (&retry, Action::Retry),
+        (&skip, Action::Skip),
+    ] {
+        let (tx, review, status) = (tx.clone(), review.downgrade(), status.clone());
+        b.connect_clicked(move |b| {
+            let Some(review) = review.upgrade() else {
+                return;
+            };
+            if !b.is_sensitive() || !b.is_visible() {
+                return;
+            }
+            review.set_sensitive(false);
+            status.set_text("Working…");
+            let _ = tx.send(match action {
+                Action::Trash => Action::Trash,
+                Action::Undo => Action::Undo,
+                Action::Retry => Action::Retry,
+                Action::Skip => Action::Skip,
+                _ => Action::Keep,
+            });
+        });
+    }
+    change.connect_clicked({
+        let (pages, video, key, login, message) = (
+            pages.downgrade(),
+            video.clone(),
+            key.clone(),
+            login.clone(),
+            message.clone(),
+        );
+        move |_| {
+            if let Some(p) = pages.upgrade() {
+                video.set_media_stream(None::<&gtk::MediaStream>);
+                key.set_text("");
+                message.set_text(en::SECURITY);
+                login.set_sensitive(true);
+                p.set_visible_child_name("login");
+                let _ = tx.send(Action::Disconnect);
+            }
+        }
+    });
+    let drag = gtk::GestureDrag::new();
+    drag.connect_drag_end({
+        let (keep, trash, stage) = (keep.clone(), trash.clone(), stage.downgrade());
+        move |g, x, y| {
+            if x.abs() < 100. || x.abs() < y.abs() * 1.5 {
+                return;
+            }
+            if let (Some(s), Some((_, sy))) = (stage.upgrade(), g.start_point()) {
+                if sy > f64::from(s.height() - 90) {
+                    return;
+                }
+                if x < 0. {
+                    trash.emit_clicked()
+                } else {
+                    keep.emit_clicked()
+                }
+            }
+        }
+    });
+    stage.add_controller(drag);
+    let keys = gtk::EventControllerKey::new();
+    let held = std::rc::Rc::new(std::cell::Cell::new(None));
+    keys.connect_key_released({
+        let held = held.clone();
+        move |_, k, _, _| {
+            if held.get() == Some(k) {
+                held.set(None);
+            }
+        }
+    });
+    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+    keys.connect_key_pressed({
+        let (keep, trash, undo, video, review) = (
+            keep.clone(),
+            trash.clone(),
+            undo.clone(),
+            video.clone(),
+            review.clone(),
+        );
+        move |_, k, _, mods| {
+            use glib::Propagation::*;
+            if matches!(k, gdk::Key::Left | gdk::Key::Right)
+                && review.is_mapped()
+                && held.replace(Some(k)) == Some(k)
+            {
+                return Stop;
+            }
+            if !review.is_mapped() || !review.is_sensitive() {
+                return Proceed;
+            }
+            match k {
+                gdk::Key::Left => trash.emit_clicked(),
+                gdk::Key::Right => keep.emit_clicked(),
+                gdk::Key::z if mods.contains(gdk::ModifierType::CONTROL_MASK) => {
+                    undo.emit_clicked()
+                }
+                gdk::Key::space | gdk::Key::m | gdk::Key::M => {
+                    if let Some(stream) = video.media_stream() {
+                        if k != gdk::Key::space {
+                            stream.set_muted(!stream.is_muted())
+                        } else if stream.is_playing() {
+                            stream.pause()
+                        } else {
+                            if stream.is_ended() {
+                                stream.seek(0)
+                            }
+                            stream.play()
+                        }
+                    }
+                }
+                _ => return Proceed,
+            }
+            Stop
+        }
+    });
+    window.add_controller(keys);
+    let mut media = None;
+    let weak = window.downgrade();
+    glib::timeout_add_local(Duration::from_millis(32), move || {
+        if weak.upgrade().is_none() {
+            return glib::ControlFlow::Break;
+        }
+        while let Ok(event) = rx.try_recv() {
+            match event {
+                Event::Saved(saved) => {
+                    login.set_sensitive(true);
+                    if let Some(saved) = saved {
+                        url.set_text(&saved.address);
+                        key.set_text(&saved.key);
+                        connect.emit_clicked();
+                    }
+                }
+                Event::LoginError(e) => {
+                    login.set_sensitive(true);
+                    message.set_text(e);
+                }
+                Event::Loading => {
+                    key.set_text("");
+                    pages.set_visible_child_name("review");
+                    review.set_sensitive(false);
+                    video.set_media_stream(None::<&gtk::MediaStream>);
+                    picture.set_paintable(None::<&gdk::Paintable>);
+                    media.take();
+                    stage.set_visible_child_name("empty");
+                    empty.set_text(en::BUSY);
+                    status.set_text("");
+                }
+                Event::Failed(e) => {
+                    status.set_text(e);
+                    review.set_sensitive(true);
+                    if e == immich_swipe::immich::BLOCKED {
+                        trash.set_sensitive(false);
+                        retry.set_visible(true)
+                    }
+                }
+                Event::Ready {
+                    item,
+                    remaining,
+                    undo: can_undo,
+                    safe,
+                    saved,
+                } => {
+                    review.set_sensitive(true);
+                    undo.set_sensitive(can_undo);
+                    let mut ready = false;
+                    let mut note = if safe { en::HINT } else { en::BLOCK };
+                    match item {
+                        None => {
+                            name.set_text("All reviewed");
+                            empty.set_text(en::DONE);
+                        }
+                        Some((title, is_video, result)) => {
+                            name.set_text(&format!("{title}   ·   {remaining} left"));
+                            match result {
+                                Err(e) => empty.set_text(e),
+                                Ok(file) => {
+                                    if is_video {
+                                        let stream = gtk::MediaFile::new();
+                                        let controls = (
+                                            trash.clone(),
+                                            keep.clone(),
+                                            retry.clone(),
+                                            skip.clone(),
+                                            status.clone(),
+                                        );
+                                        let current = video.downgrade();
+                                        stream.connect_error_notify(move |s|{
+                                            if s.error().is_some() && current.upgrade().and_then(|v|v.media_stream()).as_ref()==Some(s.upcast_ref()){
+                                                controls.0.set_sensitive(false);
+                                                controls.1.set_sensitive(false);
+                                                controls.2.set_visible(true);
+                                                controls.3.set_visible(true);
+                                                controls.4.set_text("Video playback failed. Check your GStreamer codecs.");
+                                            }
+                                        });
+                                        stream.set_muted(false);
+                                        stream.set_loop(false);
+                                        video.set_media_stream(Some(&stream));
+                                        stream.set_filename(Some(file.path()));
+                                        stage.set_visible_child_name("video");
+                                        stream.play();
+                                        note = if safe {
+                                            "Space  Play / Pause       M  Mute       Ctrl+Z  Undo"
+                                        } else {
+                                            en::BLOCK
+                                        };
+                                        ready = stream.error().is_none();
+                                        if !ready {
+                                            note = "Video playback failed. Check your GStreamer codecs.";
+                                        }
+                                    } else if let Ok(texture) = gdk::Texture::from_file(
+                                        &gtk::gio::File::for_path(file.path()),
+                                    ) {
+                                        picture.set_paintable(Some(&texture));
+                                        stage.set_visible_child_name("picture");
+                                        ready = true;
+                                    } else {
+                                        empty.set_text("Cannot decode this image.")
+                                    }
+                                    media = Some(file);
+                                }
+                            }
+                        }
+                    }
+                    keep.set_sensitive(ready);
+                    trash.set_sensitive(ready && safe);
+                    retry.set_visible(remaining > 0 && (!ready || !safe));
+                    skip.set_visible(remaining > 0 && !ready);
+                    status.set_text(&format!(
+                        "{}{}",
+                        if saved { "" } else { en::UNSAVED },
+                        if saved {
+                            note
+                        } else if safe {
+                            ""
+                        } else {
+                            "  ·  Trash disabled"
+                        }
+                    ));
+                }
+            }
+        }
+        glib::ControlFlow::Continue
+    });
+    window.present();
+}
+
+#[cfg(test)]
+mod ui_tests {
+    use super::*;
+    use std::sync::mpsc::channel;
+
+    fn button_in(w: &gtk::Widget, text: &str) -> Option<Button> {
+        if let Some(b) = w.downcast_ref::<Button>()
+            && b.label().is_some_and(|s| s.contains(text))
+        {
+            return Some(b.clone());
+        }
+        let mut child = w.first_child();
+        while let Some(c) = child {
+            if let Some(b) = button_in(&c, text) {
+                return Some(b);
+            }
+            child = c.next_sibling();
+        }
+        None
+    }
+    fn pump() {
+        let context = glib::MainContext::default();
+        for _ in 0..15 {
+            while context.pending() {
+                context.iteration(false);
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    #[test]
+    #[ignore = "requires a GTK display"]
+    fn review_controls() {
+        gtk::init().unwrap();
+        let app = gtk::Application::builder()
+            .application_id("io.github.itshalti.ImmichSwipe.Test")
+            .flags(gtk::gio::ApplicationFlags::NON_UNIQUE)
+            .build();
+        app.register(None::<&gtk::gio::Cancellable>).unwrap();
+        let (send, events) = channel();
+        let (actions, recv) = channel();
+        build_ui(&app, actions, events);
+        let win = app.active_window().unwrap();
+        let get = |s| button_in(win.upcast_ref(), s).unwrap();
+        send.send(Event::Saved(None)).unwrap();
+        pump();
+        get("Connect").emit_clicked();
+        assert!(matches!(recv.try_recv(), Ok(Action::Connect(_))));
+        let ready = |safe| {
+            let f = tempfile::NamedTempFile::new().unwrap();
+            let pix =
+                gtk::gdk_pixbuf::Pixbuf::new(gtk::gdk_pixbuf::Colorspace::Rgb, false, 8, 32, 32)
+                    .unwrap();
+            pix.fill(0x3498dbff);
+            pix.savev(f.path(), "png", &[]).unwrap();
+            send.send(Event::Loading).unwrap();
+            send.send(Event::Ready {
+                item: Some(("Sample".into(), false, Ok(f))),
+                remaining: 2,
+                undo: true,
+                safe,
+                saved: true,
+            })
+            .unwrap();
+            pump();
+        };
+        ready(false);
+        assert!(!get("Trash").is_sensitive());
+        get("Trash").emit_clicked();
+        assert!(recv.try_recv().is_err());
+        assert!(get("Keep").is_sensitive());
+        get("Keep").emit_clicked();
+        get("Keep").emit_clicked();
+        assert!(matches!(recv.try_recv(), Ok(Action::Keep)));
+        assert!(recv.try_recv().is_err());
+        ready(true);
+        get("Trash").emit_clicked();
+        assert!(matches!(recv.try_recv(), Ok(Action::Trash)));
+        send.send(Event::Loading).unwrap();
+        send.send(Event::Ready {
+            item: None,
+            remaining: 0,
+            undo: true,
+            safe: true,
+            saved: true,
+        })
+        .unwrap();
+        pump();
+        get("Undo").emit_clicked();
+        assert!(matches!(recv.try_recv(), Ok(Action::Undo)));
+        win.close();
+    }
+}

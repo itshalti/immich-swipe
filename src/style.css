@@ -1,0 +1,15 @@
+window { background: #101419; color: #f0f3f6; }
+.card { background: #1b2129; border: 1px solid #303944; border-radius: 22px; padding: 32px; }
+.brand { color: #83dcc0; font-size: 13px; font-weight: bold; letter-spacing: 2px; }
+.heading { font-size: 29px; font-weight: 800; }
+.muted { color: #b2becd; }
+.warning { color: #ffc284; }
+button, entry, passwordentry { background: #27303b; color: #f4f6fb; border: 1px solid #394451; border-radius: 12px; padding: 10px 16px; box-shadow: none; text-shadow: none; }
+button { font-weight: bold; }
+button:hover { background: #384453; }
+button:disabled { opacity: 0.45; }
+button.keep { background: #80dfbf; color: #0e302b; }
+button.keep:hover { background: #a4efd6; }
+button.trash { background: #502930; color: #ffbab5; }
+button.trash:hover { background: #6a303b; }
+.stage { background: #090b0f; border-radius: 14px; }
