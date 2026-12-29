@@ -14,13 +14,14 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
+/// Errors are stable catalog keys. Translate them only when presenting to the user.
 pub type Result<T> = std::result::Result<T, &'static str>;
-pub const BLOCKED: &str = "Trash is unavailable. You can still keep items.";
-const NETWORK: &str = "Cannot reach Immich. Check the address and connection.";
-const INVALID: &str = "Unexpected response. Check your Immich version and server URL.";
-const KEY: &str = "Check your API key and permissions.";
-const URL: &str = "Enter a server URL with https:// or http:// and no credentials.";
-const MEDIA: &str = "Cannot load this item. Retry or skip it.";
+pub const BLOCKED: &str = "blocked";
+const NETWORK: &str = "network";
+const INVALID: &str = "invalid";
+const KEY: &str = "key";
+const URL: &str = "url";
+const MEDIA: &str = "load_error";
 #[derive(Clone)]
 pub struct Server {
     client: Client,
@@ -148,13 +149,13 @@ impl Server {
             || v["patch"].as_u64().is_none()
             || v.get("prerelease") != Some(&Value::Null)
         {
-            return Err("This build supports stable Immich 4.0.x releases.");
+            return Err("version");
         }
         let key = api.get("/api-keys/me")?;
         let permissions = key["permissions"].as_array().ok_or(KEY)?;
         let can = |p: &str| permissions.iter().any(|s| s == p || s == "all");
         if !can("asset.read") || !can("asset.view") {
-            return Err("Enable asset.read and asset.view for this key.");
+            return Err("asset_access");
         }
         api.delete = allow_changes && can("asset.delete");
         api.album_access = can("album.read");
@@ -197,7 +198,7 @@ impl Server {
     }
     pub fn albums(&self) -> Result<Vec<Album>> {
         if !self.album_access {
-            return Err("Enable album.read to filter by album.");
+            return Err("album_access");
         }
         let mut albums: Vec<Album> =
             serde_json::from_value(self.get("/albums")?).map_err(|_| INVALID)?;
@@ -209,7 +210,7 @@ impl Server {
             json!({"size":500,"withExif":true,"filter":{"visibility":{"eq":"timeline"}}});
         if let Some(id) = album {
             if !self.album_access {
-                return Err("Enable album.read to filter by album.");
+                return Err("album_access");
             }
             body["filter"]["albumIds"] = json!({"any":[id]});
         }
@@ -271,7 +272,7 @@ impl Server {
         let mut size = 0;
         loop {
             if !progress(size, total) {
-                return Err("Download cancelled. Retry or skip this item.");
+                return Err("cancelled");
             }
             let n = response.read(&mut buf).map_err(|_| MEDIA)?;
             if n == 0 {
@@ -305,7 +306,7 @@ impl Server {
         if exclude_favorites {
             let current = self.get(&format!("/assets/{}", a.id))?;
             if current["id"] != a.id || current["isFavorite"] != false {
-                return Err("Favorite status changed or unavailable. Skip this item.");
+                return Err("favorite");
             }
         }
         if !self.safe() {
@@ -319,11 +320,9 @@ impl Server {
         // Never replay a mutation after an uncertain response. Reconcile by ID.
         match response {
             Ok(r) if r.status() == 204 => Ok(()),
-            Ok(r) if r.status().is_client_error() => {
-                Err("Immich refused this move. Check the asset and permissions.")
-            }
+            Ok(r) if r.status().is_client_error() => Err("refused"),
             _ if self.trash_state(a) == Some(true) => Ok(()),
-            _ => Err("Trash not confirmed. Check Immich before retrying."),
+            _ => Err("uncertain"),
         }
     }
     pub fn restore(&self, a: &Asset) -> Result<()> {
@@ -339,13 +338,13 @@ impl Server {
             .as_ref()
             .is_ok_and(|r| r.status().is_client_error())
         {
-            return Err("Restore refused. Check the Immich trash.");
+            return Err("restore_refused");
         }
         // Immich may report the number of requested IDs even when none changed.
         if self.trash_state(a) == Some(false) {
             Ok(())
         } else {
-            Err("Restore not confirmed. Check the Immich trash.")
+            Err("restore_uncertain")
         }
     }
 }

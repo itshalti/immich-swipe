@@ -8,6 +8,7 @@ use gtk::{
     prelude::*,
 };
 use immich_swipe::filters::{Filters, Kind};
+use immich_swipe::i18n::tr;
 
 fn panel(parent: &gtk::ApplicationWindow, title: &str) -> (gtk::Window, Row) {
     let body = Row::new(Vertical, 14);
@@ -42,16 +43,16 @@ pub fn filters(
     data: &Snapshot,
     submit: impl Fn(Action) + 'static,
 ) {
-    let (win, body) = panel(parent, "Filters");
+    let (win, body) = panel(parent, tr("filters"));
     let f = &data.filters;
-    let kind = gtk::DropDown::from_strings(&["All media", "Photos", "Videos"]);
+    let kind = gtk::DropDown::from_strings(&[tr("all_media"), tr("photos"), tr("videos")]);
     kind.set_selected(match f.kind {
         Kind::All => 0,
         Kind::Photo => 1,
         Kind::Video => 2,
     });
     let albums = data.albums.clone().unwrap_or_default();
-    let mut names = vec!["All albums"];
+    let mut names = vec![tr("all_albums")];
     names.extend(albums.iter().map(|a| a.name.as_str()));
     let album = gtk::DropDown::from_strings(&names);
     album.set_enable_search(true);
@@ -76,23 +77,23 @@ pub fn filters(
         }
         entry
     };
-    let from = field("From date", "YYYY-MM-DD", f.from.map(|d| d.to_string()));
+    let from = field(tr("from"), tr("date_format"), f.from.map(|d| d.to_string()));
     let through = field(
-        "Through date",
-        "YYYY-MM-DD",
+        tr("through"),
+        tr("date_format"),
         f.through.map(|d| d.to_string()),
     );
     let min = field(
-        "Minimum MiB",
-        "Minimum",
+        tr("min_mib"),
+        tr("min"),
         f.min.map(|n| (n >> 20).to_string()),
     );
     let max = field(
-        "Maximum MiB",
-        "Maximum",
+        tr("max_mib"),
+        tr("max"),
         f.max.map(|n| (n >> 20).to_string()),
     );
-    for (row, title) in ["Media", "Album", "Date (UTC)", "Size (MiB)"]
+    for (row, title) in [tr("media"), tr("album"), tr("date"), tr("size")]
         .iter()
         .enumerate()
     {
@@ -109,20 +110,17 @@ pub fn filters(
     grid.attach(&max, 2, 3, 1, 1);
     body.append(&grid);
     if let Err(message) = data.albums {
-        body.append(&label(message, "warning"));
+        body.append(&label(tr(message), "warning"));
     }
-    let exclude = gtk::CheckButton::with_label("Exclude favorites");
+    let exclude = gtk::CheckButton::with_label(tr("exclude"));
     exclude.set_active(f.exclude_favorites);
     body.append(&exclude);
-    body.append(&label(
-        "Limits are inclusive. Blank fields have no limit.",
-        "muted",
-    ));
+    body.append(&label(tr("limits"), "muted"));
     let error = label("", "warning");
     body.append(&error);
     let actions = Row::new(Horizontal, 12);
-    let clear = button("Clear", "plain");
-    let apply = button("Apply filters", "keep");
+    let clear = button(tr("clear"), "plain");
+    let apply = button(tr("apply"), "keep");
     apply.set_hexpand(true);
     actions.append(&clear);
     actions.append(&apply);
@@ -166,7 +164,7 @@ pub fn filters(
                     submit(Action::Apply(filters));
                 }
             }
-            Err(message) => error.set_text(message),
+            Err(message) => error.set_text(tr(message)),
         }
     });
     win.set_default_widget(Some(&apply));
@@ -174,17 +172,17 @@ pub fn filters(
 }
 
 pub fn stats(parent: &gtk::ApplicationWindow, data: &Snapshot, submit: impl Fn(Action) + 'static) {
-    let (win, body) = panel(parent, "Statistics");
+    let (win, body) = panel(parent, tr("statistics"));
     let grid = gtk::Grid::builder()
         .column_spacing(22)
         .row_spacing(12)
         .build();
     for (row, name) in [
-        "Reviewed",
-        "Kept",
-        "Skipped",
-        "Sent to trash",
-        "Trash volume",
+        tr("reviewed"),
+        tr("kept"),
+        tr("skipped"),
+        tr("trashed"),
+        tr("volume"),
     ]
     .iter()
     .enumerate()
@@ -195,9 +193,9 @@ pub fn stats(parent: &gtk::ApplicationWindow, data: &Snapshot, submit: impl Fn(A
         grid.attach(&heading, 0, row as i32 + 1, 1, 1);
     }
     for (col, title, s) in [
-        (1, "Selection", data.batch),
-        (2, "Session", data.session),
-        (3, "All time", data.lifetime),
+        (1, tr("selection"), data.batch),
+        (2, tr("session"), data.session),
+        (3, tr("lifetime"), data.lifetime),
     ] {
         let heading = label(title, "brand");
         heading.set_wrap(false);
@@ -222,20 +220,16 @@ pub fn stats(parent: &gtk::ApplicationWindow, data: &Snapshot, submit: impl Fn(A
     body.append(&grid);
     body.append(&gtk::Separator::new(Horizontal));
     body.append(&label(
-        &format!("{} left in this selection", data.remaining),
+        &tr("left").replace("{count}", &data.remaining.to_string()),
         "muted",
     ));
     if data.kept_count > 0 {
-        let confirm = gtk::CheckButton::with_label(&format!(
-            "Show previously kept items again ({})",
-            data.kept_count
-        ));
+        let confirm = gtk::CheckButton::with_label(
+            &tr("show_kept").replace("{count}", &data.kept_count.to_string()),
+        );
         body.append(&confirm);
-        body.append(&label(
-            "Your totals and files in Immich stay unchanged.",
-            "muted",
-        ));
-        let reset = button("Reset kept history", "trash");
+        body.append(&label(tr("reset_hint"), "muted"));
+        let reset = button(tr("reset"), "trash");
         confirm
             .bind_property("active", &reset, "sensitive")
             .sync_create()

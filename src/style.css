@@ -15,4 +15,4 @@ button.trash:hover { background: #6a303b; }
 .stage { background: #090b0f; border-radius: 14px; }
 progressbar text { color: #c1ccda; font-size: 13px; }
 progressbar trough { background: #303944; border: none; }
-progressbar progress { background: #80dfbf; border: none; }
+progressbar progress { min-width: 2px; min-height: 2px; background: #80dfbf; border: none; }

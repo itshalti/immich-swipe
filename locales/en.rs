@@ -1,9 +1,12 @@
-pub const INTRO: &str = "Review your Immich library, one memory at a time.";
-pub const ACCESS: &str = "Create an API key in Immich with asset.read and asset.view.\nAdd asset.delete for Trash and Undo, album.read for albums,\nand user.read to keep history when switching keys.";
-pub const SECURITY: &str = "Use HTTPS. HTTP sends your key unencrypted.";
-pub const DONE: &str = "Selection complete";
-pub const UNSAVED: &str = "Secret Service unavailable. Login is temporary.";
-pub const BUSY: &str = "Loading…";
-pub const BLOCK: &str = "Trash unavailable · Keep is still available";
-pub const HINT: &str = "←  Trash       Ctrl+Z  Undo       Keep  →";
-pub const READ_ONLY: &str = "Read only · Trash and restore are disabled.\nUse asset.read and asset.view. Login is not saved.";
+pub(super) const CATALOGS: &[(&str, &str)] = &[
+    ("en", include_str!("en.json")),
+    ("ru", include_str!("ru.json")),
+    ("de", include_str!("de.json")),
+    ("fr", include_str!("fr.json")),
+    ("es", include_str!("es.json")),
+    ("it", include_str!("it.json")),
+    ("pt", include_str!("pt.json")),
+    ("zh", include_str!("zh.json")),
+    ("ja", include_str!("ja.json")),
+    ("ko", include_str!("ko.json")),
+];

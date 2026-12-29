@@ -1,5 +1,8 @@
 //! Local decisions only. Never store names, media, URLs or API keys.
-use crate::immich::Result;
+use crate::{
+    i18n::{decimal, tr},
+    immich::Result,
+};
 use rusqlite::{Connection, params};
 use std::{collections::HashSet, os::unix::fs::DirBuilderExt, path::Path};
 
@@ -45,24 +48,25 @@ impl Stats {
     pub fn volume(self) -> String {
         let n = self.bytes as f64;
         let size = if self.bytes >= 1 << 30 {
-            format!("{:.2} GiB", n / 1073741824.)
+            format!("{} {}", decimal(n / 1073741824., 2), tr("gib"))
         } else if self.bytes >= 1 << 20 {
-            format!("{:.2} MiB", n / 1048576.)
+            format!("{} {}", decimal(n / 1048576., 2), tr("mib"))
         } else if self.bytes >= 1024 {
-            format!("{:.1} KiB", n / 1024.)
+            format!("{} {}", decimal(n / 1024., 1), tr("kib"))
         } else {
-            format!("{} B", self.bytes)
+            format!("{} {}", self.bytes, tr("bytes"))
         };
         if self.unknown > 0 {
-            format!("{size} + {} unknown", self.unknown)
+            tr("unknown")
+                .replace("{size}", &size)
+                .replace("{count}", &self.unknown.to_string())
         } else {
             size
         }
     }
 }
-pub const RECONNECT: &str =
-    "Local save failed after the Immich operation. Check Immich and reconnect.";
-const DB: &str = "Local history unavailable. Check disk space and permissions.";
+pub const RECONNECT: &str = "reconnect";
+const DB: &str = "db";
 pub struct History {
     conn: Connection,
 }
@@ -197,7 +201,12 @@ mod tests {
         let s = a
             .record("a", Choice::Trash, None, false, || Ok(()))
             .unwrap();
-        assert_eq!(s.volume(), "0 B + 1 unknown");
+        assert_eq!(
+            s.volume(),
+            tr("unknown")
+                .replace("{size}", &format!("0 {}", tr("bytes")))
+                .replace("{count}", "1")
+        );
         assert!(
             a.record("a", Choice::Trash, None, true, || Err("missing"))
                 .is_err()

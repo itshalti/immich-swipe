@@ -1,6 +1,5 @@
 mod demo;
-#[path = "../locales/en.rs"]
-mod en;
+use immich_swipe::i18n::{decimal, tr};
 mod panel;
 mod session;
 use gtk::{
@@ -19,7 +18,7 @@ fn main() -> glib::ExitCode {
         [flag] if flag == "--read-only" => Mode::ReadOnly,
         [flag] if flag == "--demo" => Mode::Demo,
         _ => {
-            eprintln!("Usage: immich-swipe [--read-only | --demo]");
+            eprintln!("{}", tr("usage"));
             return glib::ExitCode::FAILURE;
         }
     };
@@ -94,9 +93,9 @@ fn build_ui(
     let window = gtk::ApplicationWindow::builder()
         .application(app)
         .title(if demo {
-            "Immich Swipe · Offline demo"
+            tr("demo_title")
         } else if read_only {
-            "Immich Swipe · Read only"
+            tr("readonly_title")
         } else {
             "Immich Swipe"
         })
@@ -111,24 +110,28 @@ fn build_ui(
     login.set_valign(Align::Center);
     login.add_css_class("card");
     login.append(&label("IMMICH SWIPE", "brand"));
-    login.append(&label("Connect your library", "heading"));
-    login.append(&label(en::INTRO, "muted"));
+    login.append(&label(tr("login"), "heading"));
+    login.append(&label(tr("intro"), "muted"));
     let url = gtk::Entry::builder()
         .placeholder_text("https://photos.example.com")
         .build();
     let key = gtk::PasswordEntry::builder()
-        .placeholder_text("API key")
+        .placeholder_text(tr("api_key"))
         .show_peek_icon(true)
         .build();
     login.append(&url);
     login.append(&key);
     login.append(&label(
-        if read_only { en::READ_ONLY } else { en::ACCESS },
+        if read_only {
+            tr("read_only")
+        } else {
+            tr("access")
+        },
         "muted",
     ));
-    let connect = button("Connect", "keep");
+    let connect = button(tr("connect"), "keep");
     login.append(&connect);
-    let message = label(en::SECURITY, "warning");
+    let message = label(tr("security"), "warning");
     login.append(&message);
     let scroll = gtk::ScrolledWindow::builder().child(&login).build();
     pages.add_named(&scroll, Some("login"));
@@ -137,8 +140,8 @@ fn build_ui(
     loading.set_valign(Align::Center);
     loading.set_size_request(300, -1);
     let progress = gtk::ProgressBar::new();
-    let amount = label(en::BUSY, "muted");
-    let cancel = button("Cancel download", "plain");
+    let amount = label(tr("busy"), "muted");
+    let cancel = button(tr("cancel"), "plain");
     let pending = std::rc::Rc::new(std::cell::RefCell::new(None::<std::sync::mpsc::Sender<()>>));
     cancel.connect_clicked({
         let pending = pending.clone();
@@ -147,7 +150,7 @@ fn build_ui(
                 let _ = tx.send(());
             }
             b.set_sensitive(false);
-            b.set_label("Cancelling…");
+            b.set_label(tr("cancelling"));
         }
     });
     loading.append(&label("IMMICH SWIPE", "brand"));
@@ -167,11 +170,18 @@ fn build_ui(
     name.set_hexpand(true);
     name.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
     top.append(&name);
-    let filters = button("Filters", "plain");
-    let stats = button("Stats", "plain");
+    let filters = button(tr("filters"), "plain");
+    let stats = button(tr("stats"), "plain");
     top.append(&filters);
     top.append(&stats);
-    let change = button(if demo { "Restart demo" } else { "Connection" }, "plain");
+    let change = button(
+        if demo {
+            tr("restart")
+        } else {
+            tr("connection")
+        },
+        "plain",
+    );
     top.append(&change);
     review.append(&top);
     let count = gtk::ProgressBar::new();
@@ -185,7 +195,7 @@ fn build_ui(
     picture.set_content_fit(gtk::ContentFit::Contain);
     let video = gtk::Video::new();
     video.set_autoplay(true);
-    let empty = label(en::BUSY, "muted");
+    let empty = label(tr("busy"), "muted");
     stage.add_named(&picture, Some("picture"));
     stage.add_named(&video, Some("video"));
     stage.add_named(&empty, Some("empty"));
@@ -194,13 +204,13 @@ fn build_ui(
     finish.set_valign(Align::Center);
     let summary = label("", "muted");
     summary.set_justify(gtk::Justification::Center);
-    let again = button("Change filters", "keep");
+    let again = button(tr("change"), "keep");
     again.set_halign(Align::Center);
     again.connect_clicked({
         let filters = filters.clone();
         move |_| filters.emit_clicked()
     });
-    finish.append(&label(en::DONE, "heading"));
+    finish.append(&label(tr("done"), "heading"));
     finish.append(&summary);
     finish.append(&again);
     stage.add_named(&finish, Some("finish"));
@@ -209,11 +219,11 @@ fn build_ui(
     review.append(&status);
     let actions = Row::new(Horizontal, 12);
     actions.set_halign(Align::Center);
-    let trash = button("←   Trash", "trash");
-    let undo = button("Undo", "plain");
-    let keep = button("Keep   →", "keep");
-    let retry = button("Retry", "plain");
-    let skip = button("↑   Skip", "plain");
+    let trash = button(tr("trash"), "trash");
+    let undo = button(tr("undo"), "plain");
+    let keep = button(tr("keep"), "keep");
+    let retry = button(tr("retry"), "plain");
+    let skip = button(tr("skip"), "plain");
     for b in [&trash, &undo, &keep, &retry, &skip] {
         actions.append(b)
     }
@@ -234,7 +244,7 @@ fn build_ui(
         );
         move |_| {
             login.set_sensitive(false);
-            message.set_text("Connecting…");
+            message.set_text(tr("connecting"));
             let _ = tx.send(Action::Connect(Login {
                 address: url.text().trim().into(),
                 key: key.text().trim().into(),
@@ -265,7 +275,7 @@ fn build_ui(
                 return;
             }
             review.set_sensitive(false);
-            status.set_text("Working…");
+            status.set_text(tr("working"));
             let _ = tx.send(match action {
                 Action::Trash => Action::Trash,
                 Action::Undo => Action::Undo,
@@ -294,7 +304,7 @@ fn build_ui(
             let (tx, status) = (tx.clone(), status.clone());
             let submit = move |action| {
                 review.set_sensitive(false);
-                status.set_text("Working…");
+                status.set_text(tr("working"));
                 let _ = tx.send(action);
             };
             if show_stats {
@@ -323,7 +333,7 @@ fn build_ui(
                 media.borrow_mut().take();
                 filename.set_text("");
                 key.set_text("");
-                message.set_text(en::SECURITY);
+                message.set_text(tr("security"));
                 login.set_sensitive(!demo);
                 p.set_visible_child_name(if demo { "loading" } else { "login" });
                 let _ = tx.send(Action::Disconnect);
@@ -425,21 +435,21 @@ fn build_ui(
                 }
                 Event::LoginError(e) => {
                     login.set_sensitive(true);
-                    message.set_text(e);
+                    message.set_text(tr(e));
                 }
                 Event::Loading => {
                     key.set_text("");
                     pages.set_visible_child_name("loading");
-                    amount.set_text(en::BUSY);
+                    amount.set_text(tr("busy"));
                     progress.set_fraction(0.);
                     cancel.set_sensitive(false);
-                    cancel.set_label("Cancel download");
+                    cancel.set_label(tr("cancel"));
                     review.set_sensitive(false);
                     video.set_media_stream(None::<&gtk::MediaStream>);
                     picture.set_paintable(None::<&gdk::Paintable>);
                     media.borrow_mut().take();
                     stage.set_visible_child_name("empty");
-                    empty.set_text(en::BUSY);
+                    empty.set_text(tr("busy"));
                     status.set_text("");
                 }
                 Event::Transfer(tx) => {
@@ -447,13 +457,17 @@ fn build_ui(
                     cancel.set_sensitive(true);
                 }
                 Event::Progress(bytes, total) => {
-                    let mib = bytes as f64 / 1048576.;
+                    let mib = decimal(bytes as f64 / 1048576., 1);
                     if let Some(size) = total.filter(|s| *s > 0) {
                         progress.set_fraction((bytes as f64 / size as f64).min(1.));
-                        amount.set_text(&format!("{mib:.1} / {:.1} MiB", size as f64 / 1048576.));
+                        amount.set_text(&format!(
+                            "{mib} / {} {}",
+                            decimal(size as f64 / 1048576., 1),
+                            tr("mib")
+                        ));
                     } else {
                         progress.pulse();
-                        amount.set_text(&format!("{mib:.1} MiB"));
+                        amount.set_text(&format!("{mib} {}", tr("mib")));
                     }
                 }
                 Event::Summary(data) => {
@@ -461,26 +475,25 @@ fn build_ui(
                     let reviewed = s.reviewed();
                     let total = reviewed + data.remaining as u64;
                     count.set_fraction(reviewed as f64 / total.max(1) as f64);
-                    count.set_text(Some(&format!(
-                        "{reviewed} reviewed   ·   {} left",
-                        data.remaining
-                    )));
+                    count.set_text(Some(
+                        &tr("progress")
+                            .replace("{reviewed}", &reviewed.to_string())
+                            .replace("{left}", &data.remaining.to_string()),
+                    ));
                     summary.set_text(&if reviewed == 0 {
-                        "No remaining items match these filters.".into()
+                        tr("empty").to_owned()
                     } else {
-                        format!(
-                            "{} reviewed   ·   {} kept   ·   {} skipped\n{} sent to trash   ·   {}",
-                            reviewed,
-                            s.kept,
-                            s.skipped,
-                            s.trashed,
-                            s.volume()
-                        )
+                        tr("summary")
+                            .replace("{reviewed}", &reviewed.to_string())
+                            .replace("{kept}", &s.kept.to_string())
+                            .replace("{skipped}", &s.skipped.to_string())
+                            .replace("{trashed}", &s.trashed.to_string())
+                            .replace("{volume}", &s.volume())
                     });
                     snapshot.replace(Some(*data));
                 }
                 Event::Failed(e) => {
-                    status.set_text(e);
+                    status.set_text(tr(e));
                     review.set_sensitive(true);
                     if e == immich_swipe::history::RECONNECT {
                         for control in [
@@ -509,7 +522,7 @@ fn build_ui(
                     }
                     undo.set_sensitive(can_undo);
                     let mut ready = false;
-                    let mut note = if safe { en::HINT } else { en::BLOCK };
+                    let mut note = if safe { tr("hint") } else { tr("block") };
                     match item {
                         None => {
                             name.set_text("");
@@ -518,7 +531,7 @@ fn build_ui(
                         Some((title, is_video, result)) => {
                             name.set_text(&title);
                             match result {
-                                Err(e) => empty.set_text(e),
+                                Err(e) => empty.set_text(tr(e)),
                                 Ok(file) => {
                                     if is_video {
                                         let stream = gtk::MediaFile::new();
@@ -530,13 +543,19 @@ fn build_ui(
                                             status.clone(),
                                         );
                                         let current = video.downgrade();
-                                        stream.connect_error_notify(move |s|{
-                                            if s.error().is_some() && current.upgrade().and_then(|v|v.media_stream()).as_ref()==Some(s.upcast_ref()){
+                                        stream.connect_error_notify(move |s| {
+                                            if s.error().is_some()
+                                                && current
+                                                    .upgrade()
+                                                    .and_then(|v| v.media_stream())
+                                                    .as_ref()
+                                                    == Some(s.upcast_ref())
+                                            {
                                                 controls.0.set_sensitive(false);
                                                 controls.1.set_sensitive(false);
                                                 controls.2.set_visible(true);
                                                 controls.3.set_visible(true);
-                                                controls.4.set_text("Video playback failed. Check your GStreamer codecs.");
+                                                controls.4.set_text(tr("video_error"));
                                             }
                                         });
                                         stream.set_muted(false);
@@ -546,14 +565,10 @@ fn build_ui(
                                         stream.set_filename(Some(file.path()));
                                         stage.set_visible_child_name("video");
                                         stream.play();
-                                        note = if safe {
-                                            "Space  Play / Pause       M  Mute       Ctrl+Z  Undo"
-                                        } else {
-                                            en::BLOCK
-                                        };
+                                        note = if safe { tr("video_hint") } else { tr("block") };
                                         ready = stream.error().is_none();
                                         if !ready {
-                                            note = "Video playback failed. Check your GStreamer codecs.";
+                                            note = tr("video_error");
                                         }
                                     } else if let Ok(texture) = gdk::Texture::from_file(
                                         &gtk::gio::File::for_path(file.path()),
@@ -562,7 +577,7 @@ fn build_ui(
                                         stage.set_visible_child_name("picture");
                                         ready = true;
                                     } else {
-                                        empty.set_text("Cannot decode this image.")
+                                        empty.set_text(tr("image_error"))
                                     }
                                     media.replace(Some(file));
                                 }
@@ -577,26 +592,20 @@ fn build_ui(
                     trash.set_visible(remaining > 0);
                     if remaining == 0 {
                         status.set_text(if can_undo {
-                            "Ctrl+Z  Undo last decision"
+                            tr("undo_last")
                         } else {
-                            "Choose another selection to continue."
+                            tr("choose")
                         });
                     } else if demo {
-                        status.set_text("Offline demo   ·   Trash is simulated   ·   Ctrl+Z  Undo");
+                        status.set_text(tr("demo_hint"));
                     } else if read_only {
-                        status.set_text("Read only   ·   Keep →    Ctrl+Z  Undo");
+                        status.set_text(tr("readonly_hint"));
+                    } else if saved {
+                        status.set_text(note)
+                    } else if safe {
+                        status.set_text(tr("unsaved"))
                     } else {
-                        status.set_text(&format!(
-                            "{}{}",
-                            if saved { "" } else { en::UNSAVED },
-                            if saved {
-                                note
-                            } else if safe {
-                                ""
-                            } else {
-                                "  ·  Trash disabled"
-                            }
-                        ));
+                        status.set_text(&format!("{}  ·  {}", tr("unsaved"), tr("disabled")))
                     }
                 }
             }
@@ -613,7 +622,7 @@ mod ui_tests {
 
     fn button_in(w: &gtk::Widget, text: &str) -> Option<Button> {
         if let Some(b) = w.downcast_ref::<Button>()
-            && b.label().is_some_and(|s| s.contains(text))
+            && b.label().is_some_and(|s| s == text)
         {
             return Some(b.clone());
         }
@@ -651,7 +660,7 @@ mod ui_tests {
         let get = |s| button_in(win.upcast_ref(), s).unwrap();
         send.send(Event::Saved(None)).unwrap();
         pump();
-        get("Connect").emit_clicked();
+        get(tr("connect")).emit_clicked();
         assert!(matches!(recv.try_recv(), Ok(Action::Connect(_))));
         let ready = |safe| {
             let f = tempfile::NamedTempFile::new().unwrap();
@@ -676,10 +685,10 @@ mod ui_tests {
         send.send(Event::Transfer(cancel)).unwrap();
         send.send(Event::Progress(128, Some(512))).unwrap();
         pump();
-        get("Cancel download").emit_clicked();
+        get(tr("cancel")).emit_clicked();
         assert!(wait.try_recv().is_ok());
         send.send(Event::Ready {
-            item: Some(("Sample".into(), false, Err("Cancelled"))),
+            item: Some(("Sample".into(), false, Err("cancelled"))),
             remaining: 1,
             undo: false,
             safe: true,
@@ -687,20 +696,20 @@ mod ui_tests {
         })
         .unwrap();
         pump();
-        assert!(!get("Trash").is_sensitive() && !get("Keep").is_sensitive());
-        get("Retry").emit_clicked();
+        assert!(!get(tr("trash")).is_sensitive() && !get(tr("keep")).is_sensitive());
+        get(tr("retry")).emit_clicked();
         assert!(matches!(recv.try_recv(), Ok(Action::Retry)));
         ready(false);
-        assert!(!get("Trash").is_sensitive());
-        get("Trash").emit_clicked();
+        assert!(!get(tr("trash")).is_sensitive());
+        get(tr("trash")).emit_clicked();
         assert!(recv.try_recv().is_err());
-        assert!(get("Keep").is_sensitive());
-        get("Keep").emit_clicked();
-        get("Keep").emit_clicked();
+        assert!(get(tr("keep")).is_sensitive());
+        get(tr("keep")).emit_clicked();
+        get(tr("keep")).emit_clicked();
         assert!(matches!(recv.try_recv(), Ok(Action::Keep)));
         assert!(recv.try_recv().is_err());
         ready(true);
-        get("Trash").emit_clicked();
+        get(tr("trash")).emit_clicked();
         assert!(matches!(recv.try_recv(), Ok(Action::Trash)));
         send.send(Event::Loading).unwrap();
         send.send(Event::Ready {
@@ -712,7 +721,7 @@ mod ui_tests {
         })
         .unwrap();
         pump();
-        get("Undo").emit_clicked();
+        get(tr("undo")).emit_clicked();
         assert!(matches!(recv.try_recv(), Ok(Action::Undo)));
         if let Some(path) = std::env::var_os("IMMICH_SWIPE_TEST_VIDEO") {
             fn find_video(w: &gtk::Widget) -> Option<gtk::Video> {
@@ -776,26 +785,53 @@ mod ui_tests {
         let wait_for_card = || {
             for _ in 0..30 {
                 pump();
-                if control("Keep").is_mapped() && control("Keep").is_sensitive() {
+                if control(tr("keep")).is_mapped() && control(tr("keep")).is_sensitive() {
                     return;
                 }
             }
             panic!("Demo did not open a card")
         };
         wait_for_card();
-        assert!(!control("Connect").is_mapped());
-        assert!(!control("Undo").is_sensitive());
-        control("Trash").emit_clicked();
+        assert!(!control(tr("connect")).is_mapped());
+        assert!(!control(tr("undo")).is_sensitive());
+        control(tr("trash")).emit_clicked();
         wait_for_card();
-        assert!(control("Undo").is_sensitive());
-        control("Undo").emit_clicked();
+        assert!(control(tr("undo")).is_sensitive());
+        control(tr("undo")).emit_clicked();
         wait_for_card();
-        assert!(!control("Undo").is_sensitive());
-        control("Keep").emit_clicked();
+        assert!(!control(tr("undo")).is_sensitive());
+        control(tr("keep")).emit_clicked();
         wait_for_card();
-        control("Restart demo").emit_clicked();
+        let open = |button, title| {
+            control(tr(button)).emit_clicked();
+            pump();
+            let dialog = gtk::Window::list_toplevels()
+                .into_iter()
+                .filter_map(|w| w.downcast::<gtk::Window>().ok())
+                .find(|w| w.is_visible() && w.title().as_deref() == Some(tr(title)))
+                .unwrap();
+            assert!(dialog.width() <= 980 && dialog.height() <= 740);
+            dialog
+        };
+        let stats = open("stats", "statistics");
+        assert!(
+            !button_in(stats.upcast_ref(), tr("reset"))
+                .unwrap()
+                .is_sensitive()
+        );
+        stats.close();
+        pump();
+        let filters = open("filters", "filters");
+        button_in(filters.upcast_ref(), tr("clear"))
+            .unwrap()
+            .emit_clicked();
+        button_in(filters.upcast_ref(), tr("apply"))
+            .unwrap()
+            .emit_clicked();
         wait_for_card();
-        assert!(!control("Undo").is_sensitive());
+        control(tr("restart")).emit_clicked();
+        wait_for_card();
+        assert!(!control(tr("undo")).is_sensitive());
         demo.close();
     }
 }

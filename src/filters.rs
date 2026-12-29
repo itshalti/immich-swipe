@@ -29,7 +29,7 @@ fn day(s: &str) -> Result<Option<NaiveDate>> {
         .ok()
         .filter(|d| d.to_string() == s)
         .map(Some)
-        .ok_or("Use a valid date in YYYY-MM-DD format.")
+        .ok_or("date_error")
 }
 
 fn size(s: &str) -> Result<Option<u64>> {
@@ -41,7 +41,7 @@ fn size(s: &str) -> Result<Option<u64>> {
         .ok()
         .and_then(|n| n.checked_mul(1 << 20))
         .map(Some)
-        .ok_or("Use whole, non-negative MiB values.")
+        .ok_or("size_error")
 }
 
 impl Filters {
@@ -55,10 +55,10 @@ impl Filters {
         let (from, through) = (day(dates.0)?, day(dates.1)?);
         let (min, max) = (size(sizes.0)?, size(sizes.1)?);
         if from.zip(through).is_some_and(|(a, b)| a > b) {
-            return Err("Start date must not follow end date.");
+            return Err("date_order");
         }
         if min.zip(max).is_some_and(|(a, b)| a > b) {
-            return Err("Minimum size must not exceed maximum size.");
+            return Err("size_order");
         }
         Ok(Self {
             kind,

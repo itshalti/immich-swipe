@@ -5,15 +5,15 @@ use tempfile::NamedTempFile;
 
 const CARDS: [(&str, [u32; 5]); 3] = [
     (
-        "Dusk · 01",
+        "demo_first",
         [0xf6a26b, 0xffe6aa, 0xb85753, 0x6a364a, 0x292a43],
     ),
     (
-        "Lagoon · 02",
+        "demo_second",
         [0x9de4d9, 0xfff0b5, 0x38afa9, 0x197881, 0x103953],
     ),
     (
-        "Twilight · 03",
+        "demo_third",
         [0xa696e7, 0xf6deff, 0x7967bc, 0x484087, 0x231e50],
     ),
 ];
@@ -23,7 +23,7 @@ pub fn samples() -> Vec<Asset> {
         .iter()
         .enumerate()
         .rev()
-        .map(|(n, (title, _))| Asset::sample(n, title))
+        .map(|(n, (title, _))| Asset::sample(n, immich_swipe::i18n::tr(title)))
         .collect()
 }
 
@@ -33,7 +33,7 @@ fn color(cr: &Context, rgb: u32) {
 }
 
 pub fn render(asset: &Asset) -> Result<NamedTempFile> {
-    let error = "Could not create demo card.";
+    let error = "demo_error";
     let n = asset
         .id
         .strip_prefix("demo-")

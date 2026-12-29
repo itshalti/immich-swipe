@@ -111,7 +111,7 @@ impl Session {
                 true,
                 Ok(vec![Album {
                     id: "pair".into(),
-                    name: "Dusk & Lagoon".into(),
+                    name: immich_swipe::i18n::tr("demo_album").into(),
                 }]),
             ),
         };
