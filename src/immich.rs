@@ -217,36 +217,53 @@ impl Server {
         }
         Ok(file)
     }
+    fn trash_state(&self, a: &Asset) -> Option<bool> {
+        let current = self.get(&format!("/assets/{}", a.id)).ok()?;
+        if current["id"].as_str() != Some(&a.id) {
+            return None;
+        }
+        current["isTrashed"].as_bool()
+    }
     pub fn trash(&self, a: &Asset) -> Result<()> {
         if !self.safe() {
             return Err(BLOCKED);
         }
-        let r = checked(
-            self.client
-                .delete(format!("{}/assets", self.base))
-                .json(&json!({"ids":[a.id],"force":false}))
-                .send(),
-        )
-        .map_err(|_| "Trash not confirmed. Check Immich before retrying.")?;
-        if r.status() != 204 {
-            return Err(INVALID);
+        let response = self
+            .client
+            .delete(format!("{}/assets", self.base))
+            .json(&json!({"ids":[a.id],"force":false}))
+            .send();
+        // Never replay a mutation after an uncertain response. Reconcile by ID.
+        match response {
+            Ok(r) if r.status() == 204 => Ok(()),
+            Ok(r) if r.status().is_client_error() => {
+                Err("Immich refused this move. Check the asset and permissions.")
+            }
+            _ if self.trash_state(a) == Some(true) => Ok(()),
+            _ => Err("Trash not confirmed. Check Immich before retrying."),
         }
-        Ok(())
     }
     pub fn restore(&self, a: &Asset) -> Result<()> {
         if !self.delete {
             return Err(BLOCKED);
         }
-        let r = data(
-            self.client
-                .post(format!("{}/trash/restore/assets", self.base))
-                .json(&json!({"ids":[a.id]}))
-                .send(),
-        )?;
-        if r["count"] != 1 {
-            return Err("Restore not confirmed. Check the Immich trash.");
+        let response = self
+            .client
+            .post(format!("{}/trash/restore/assets", self.base))
+            .json(&json!({"ids":[a.id]}))
+            .send();
+        if response
+            .as_ref()
+            .is_ok_and(|r| r.status().is_client_error())
+        {
+            return Err("Restore refused. Check the Immich trash.");
         }
-        Ok(())
+        // Immich may report the number of requested IDs even when none changed.
+        if self.trash_state(a) == Some(false) {
+            Ok(())
+        } else {
+            Err("Restore not confirmed. Check the Immich trash.")
+        }
     }
 }
 #[cfg(test)]

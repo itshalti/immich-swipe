@@ -109,6 +109,7 @@ fn one_item_trash_then_restore() {
         (200, r#"{"trash":true}"#.into()),
         (204, String::new()),
         (200, r#"{"count":1}"#.into()),
+        (200, PHOTO.into()),
     ]);
     api.trash(&photo()).unwrap();
     api.restore(&photo()).unwrap();
@@ -118,11 +119,46 @@ fn one_item_trash_then_restore() {
     assert!(req[3].ends_with(r#"{"force":false,"ids":["abc"]}"#));
     assert!(req[4].starts_with("POST /api/trash/restore/assets "));
     assert!(req[4].ends_with(r#"{"ids":["abc"]}"#));
+    assert!(req[5].starts_with("GET /api/assets/abc "));
 }
 #[test]
 fn rejects_failed_restore() {
-    let (api, h) = server(vec![(200, r#"{"count":0}"#.into())]);
+    let (api, h) = server(vec![
+        (200, r#"{"count":1}"#.into()),
+        (200, r#"{"id":"abc","isTrashed":true}"#.into()),
+    ]);
     assert!(api.restore(&photo()).is_err());
+    h.join().unwrap();
+}
+#[test]
+fn interrupted_move_is_checked_once_without_resending() {
+    for (state, confirmed) in [
+        (r#"{"id":"abc","isTrashed":true}"#, true),
+        (r#"{"id":"abc","isTrashed":false}"#, false),
+        (r#"{"id":"def","isTrashed":true}"#, false),
+        ("{}", false),
+    ] {
+        let (api, h) = server(vec![
+            (200, r#"{"trash":true}"#.into()),
+            (502, String::new()),
+            (200, state.into()),
+        ]);
+        assert_eq!(api.trash(&photo()).is_ok(), confirmed);
+        let requests = h.join().unwrap();
+        assert_eq!(
+            requests.iter().filter(|s| s.starts_with("DELETE ")).count(),
+            1
+        );
+        assert!(requests.last().unwrap().starts_with("GET /api/assets/abc "));
+    }
+}
+#[test]
+fn restore_refused_and_interrupted() {
+    let (api, h) = server(vec![(403, String::new())]);
+    assert!(api.restore(&photo()).is_err());
+    h.join().unwrap();
+    let (api, h) = server(vec![(502, String::new()), (200, PHOTO.into())]);
+    assert!(api.restore(&photo()).is_ok());
     h.join().unwrap();
 }
 #[test]
