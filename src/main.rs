@@ -174,7 +174,11 @@ fn build_ui(
             });
         });
     }
+    let media = std::rc::Rc::new(std::cell::RefCell::new(None));
     change.connect_clicked({
+        let media = media.clone();
+        let preview = picture.clone();
+        let filename = name.clone();
         let (pages, video, key, login, message) = (
             pages.downgrade(),
             video.clone(),
@@ -185,6 +189,9 @@ fn build_ui(
         move |_| {
             if let Some(p) = pages.upgrade() {
                 video.set_media_stream(None::<&gtk::MediaStream>);
+                preview.set_paintable(None::<&gdk::Paintable>);
+                media.borrow_mut().take();
+                filename.set_text("");
                 key.set_text("");
                 message.set_text(en::SECURITY);
                 login.set_sensitive(true);
@@ -269,7 +276,6 @@ fn build_ui(
         }
     });
     window.add_controller(keys);
-    let mut media = None;
     let weak = window.downgrade();
     glib::timeout_add_local(Duration::from_millis(32), move || {
         if weak.upgrade().is_none() {
@@ -295,7 +301,7 @@ fn build_ui(
                     review.set_sensitive(false);
                     video.set_media_stream(None::<&gtk::MediaStream>);
                     picture.set_paintable(None::<&gdk::Paintable>);
-                    media.take();
+                    media.borrow_mut().take();
                     stage.set_visible_child_name("empty");
                     empty.set_text(en::BUSY);
                     status.set_text("");
@@ -372,7 +378,7 @@ fn build_ui(
                                     } else {
                                         empty.set_text("Cannot decode this image.")
                                     }
-                                    media = Some(file);
+                                    media.replace(Some(file));
                                 }
                             }
                         }
@@ -489,6 +495,57 @@ mod ui_tests {
         pump();
         get("Undo").emit_clicked();
         assert!(matches!(recv.try_recv(), Ok(Action::Undo)));
+        if let Some(path) = std::env::var_os("IMMICH_SWIPE_TEST_VIDEO") {
+            fn find_video(w: &gtk::Widget) -> Option<gtk::Video> {
+                if let Some(v) = w.downcast_ref::<gtk::Video>() {
+                    return Some(v.clone());
+                }
+                let mut child = w.first_child();
+                while let Some(c) = child {
+                    if let Some(v) = find_video(&c) {
+                        return Some(v);
+                    }
+                    child = c.next_sibling();
+                }
+                None
+            }
+            let f = tempfile::NamedTempFile::new().unwrap();
+            std::fs::copy(path, f.path()).unwrap();
+            send.send(Event::Loading).unwrap();
+            send.send(Event::Ready {
+                item: Some(("Video".into(), true, Ok(f))),
+                remaining: 1,
+                undo: false,
+                safe: true,
+                saved: true,
+            })
+            .unwrap();
+            pump();
+            let stream = find_video(win.upcast_ref())
+                .unwrap()
+                .media_stream()
+                .unwrap();
+            for _ in 0..50 {
+                if stream.timestamp() > 0 || stream.error().is_some() {
+                    break;
+                }
+                pump();
+            }
+            assert!(stream.error().is_none(), "{:?}", stream.error());
+            assert!(stream.timestamp() > 0 && !stream.is_muted());
+            stream.pause();
+            assert!(!stream.is_playing());
+            stream.play();
+            for _ in 0..60 {
+                if stream.is_ended() {
+                    break;
+                }
+                pump();
+            }
+            assert!(stream.is_ended());
+            assert!(recv.try_recv().is_err());
+            eprintln!("Video advanced, paused, resumed and ended without a decision.");
+        }
         win.close();
     }
 }
