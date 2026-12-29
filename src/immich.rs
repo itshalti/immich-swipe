@@ -26,6 +26,20 @@ pub struct Server {
     client: Client,
     base: String,
     delete: bool,
+    album_access: bool,
+    user_access: bool,
+    key_id: Option<String>,
+}
+#[derive(Clone, Deserialize, Debug)]
+pub struct Album {
+    pub id: String,
+    #[serde(rename = "albumName")]
+    pub name: String,
+}
+#[derive(Clone, Deserialize, Debug)]
+pub struct Exif {
+    #[serde(rename = "fileSizeInByte")]
+    pub bytes: Option<u64>,
 }
 #[derive(Clone, Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -37,6 +51,9 @@ pub struct Asset {
     visibility: String,
     is_trashed: bool,
     is_offline: bool,
+    pub file_created_at: Option<String>,
+    pub is_favorite: Option<bool>,
+    pub exif_info: Option<Exif>,
 }
 impl Asset {
     pub fn sample(number: usize, title: &str) -> Self {
@@ -47,10 +64,18 @@ impl Asset {
             visibility: "timeline".into(),
             is_trashed: false,
             is_offline: false,
+            file_created_at: Some(format!("2026-0{}-01T12:00:00Z", number + 1)),
+            is_favorite: Some(number == 1),
+            exif_info: Some(Exif {
+                bytes: Some((number as u64 + 1) << 20),
+            }),
         }
     }
     pub fn video(&self) -> bool {
         self.kind == "VIDEO"
+    }
+    pub fn bytes(&self) -> Option<u64> {
+        self.exif_info.as_ref()?.bytes
     }
     fn visible(&self) -> bool {
         !self.is_trashed
@@ -113,6 +138,9 @@ impl Server {
             client,
             base,
             delete: false,
+            album_access: false,
+            user_access: false,
+            key_id: None,
         };
         let v = api.get("/server/version")?;
         if v["major"].as_u64() != Some(4)
@@ -129,6 +157,9 @@ impl Server {
             return Err("Enable asset.read and asset.view for this key.");
         }
         api.delete = allow_changes && can("asset.delete");
+        api.album_access = can("album.read");
+        api.user_access = can("user.read");
+        api.key_id = key["id"].as_str().map(str::to_owned);
         Ok(api)
     }
     fn get(&self, path: &str) -> Result<Value> {
@@ -141,7 +172,47 @@ impl Server {
                 .is_ok_and(|f| f["trash"] == true)
     }
     pub fn list(&self) -> Result<Vec<Asset>> {
-        let mut body = json!({"size":500,"filter":{"visibility":{"eq":"timeline"}}});
+        self.selection(None)
+    }
+    pub fn profile(&self) -> Result<String> {
+        let scope = if self.user_access {
+            let user = self.get("/users/me")?;
+            format!(
+                "user:{}",
+                user["id"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .ok_or(INVALID)?
+            )
+        } else {
+            format!(
+                "key:{}",
+                self.key_id
+                    .as_deref()
+                    .filter(|s| !s.is_empty())
+                    .ok_or(INVALID)?
+            )
+        };
+        Ok(format!("{}\n{}", self.base, scope))
+    }
+    pub fn albums(&self) -> Result<Vec<Album>> {
+        if !self.album_access {
+            return Err("Enable album.read to filter by album.");
+        }
+        let mut albums: Vec<Album> =
+            serde_json::from_value(self.get("/albums")?).map_err(|_| INVALID)?;
+        albums.sort_by_cached_key(|a| a.name.to_lowercase());
+        Ok(albums)
+    }
+    pub fn selection(&self, album: Option<&str>) -> Result<Vec<Asset>> {
+        let mut body =
+            json!({"size":500,"withExif":true,"filter":{"visibility":{"eq":"timeline"}}});
+        if let Some(id) = album {
+            if !self.album_access {
+                return Err("Enable album.read to filter by album.");
+            }
+            body["filter"]["albumIds"] = json!({"any":[id]});
+        }
         let mut items = vec![];
         let mut seen = HashSet::new();
         let mut cursors = HashSet::new();
@@ -225,6 +296,18 @@ impl Server {
         current["isTrashed"].as_bool()
     }
     pub fn trash(&self, a: &Asset) -> Result<()> {
+        self.trash_filtered(a, false)
+    }
+    pub fn trash_filtered(&self, a: &Asset, exclude_favorites: bool) -> Result<()> {
+        if !self.delete {
+            return Err(BLOCKED);
+        }
+        if exclude_favorites {
+            let current = self.get(&format!("/assets/{}", a.id))?;
+            if current["id"] != a.id || current["isFavorite"] != false {
+                return Err("Favorite status changed or unavailable. Skip this item.");
+            }
+        }
         if !self.safe() {
             return Err(BLOCKED);
         }

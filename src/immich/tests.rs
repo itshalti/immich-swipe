@@ -243,3 +243,23 @@ fn cancel_drops_partial_media_and_allows_retry() {
     assert_eq!(std::fs::read(file.path()).unwrap(), b"complete");
     assert!(h.join().unwrap().iter().all(|r| r.starts_with("GET ")));
 }
+#[test]
+fn filters_use_album_scope_and_refresh_favorite_guard() {
+    let (url, h) = mock(vec![
+        (200, VERSION.into()),
+        (200, r#"{"permissions":["all"]}"#.into()),
+        (200, r#"{"id":"user-a"}"#.into()),
+        (200, r#"[{"albumName":"Summer","id":"a"}]"#.into()),
+        (200, r#"{"assets":{"items":[],"nextCursor":null}}"#.into()),
+        (200, r#"{"id":"abc","isFavorite":true}"#.into()),
+    ]);
+    let api = Server::connect(&url, "test-only").unwrap();
+    assert!(api.profile().unwrap().ends_with("user:user-a"));
+    assert_eq!(api.albums().unwrap()[0].name, "Summer");
+    assert!(api.selection(Some("a")).unwrap().is_empty());
+    assert!(api.trash_filtered(&photo(), true).is_err());
+    let req = h.join().unwrap();
+    assert!(req[4].contains(r#""albumIds":{"any":["a"]}"#));
+    assert!(req[4].contains(r#""withExif":true"#));
+    assert!(req.iter().all(|s| !s.starts_with("DELETE ")));
+}
