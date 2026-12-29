@@ -26,6 +26,30 @@ and clicks with xdotool and inspected the resulting windows.
    maximum with favorites excluded showed only Dusk. Selection counters
    restarted at zero. Session and all-time counts remained at 2 reviewed.
 
-Before merging to main, repeat the connection and media checks in the README
-on a disposable Immich 4.0.x installation. Neither the mock nor the offline
-demo verifies server-side album filtering or real restore behavior.
+## Immich 4.0.1 release check
+
+Tested dev `680303d` with the same release binary before and after the
+locked build (SHA-256 `df823e2fe1e3ab616e2b7c42f14abaef2092292539769ce98592f1d08081c486`).
+The 24 tests, formatting and Clippy passed again. Used a separate loopback-only
+network, PostgreSQL 19, VectorChord, Valkey 9, a temporary Secret Service and
+an Xvfb screen. Used xdotool to interact with GTK, inspected window captures
+and checked the three generated assets by ID through the local Immich API.
+
+- The unreachable port and invalid key showed different errors. Valid login
+  opened an empty selection. Relaunch connected from the temporary keyring.
+- Two JPEG patterns in Charts and one seven-second MP4 yielded three cards.
+  Charts through February 2026 with favorites excluded showed just chart.jpg.
+- Disabled server trash after loading the photo. Left blocked Trash and all
+  three assets stayed out of trash. Enabled it, retried and kept the photo.
+- Clearing filters and setting a 1 MiB minimum selected only the MP4.
+  A left drag moved just that video to trash. Stats showed 5.38 MiB for
+  5,640,233 bytes. Ctrl+Z restored it. Up skipped it. Stats showed 0 B,
+  one kept, one skipped and zero trashed.
+- After closing the test window and relaunching, two cards remained. Undo
+  was disabled, session counters were zero and all-time counts persisted.
+  Videos showed the previously skipped MP4 and Space paused playback.
+- Confirmed reset and cleared filters. Three cards returned. The API showed
+  all three outside trash with the original favorite still marked.
+
+Audio output was not assessed. The clip had a silent track. Xvfb ran without
+a window manager, so closing the X window terminated the client connection.

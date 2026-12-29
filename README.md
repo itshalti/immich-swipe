@@ -3,7 +3,7 @@
 A Linux desktop client for reviewing one random Immich photo or video at a time.
 Version **0.1.0-beta.1** targets stable Immich 4.0.x. The [release checks](docs/beta-1-checks.md) used an isolated Immich 4.0.1 instance with synthetic media. Start with the offline demo.
 
-This branch includes [post-beta features](docs/phase5-checks.md). The build below uses `dev`. For the original beta use the `v0.1.0-beta.1` tag.
+This branch includes [post-beta features](docs/phase5-checks.md). The build below uses `main`. For the original beta use the `v0.1.0-beta.1` tag.
 
 ## Build from source
 
@@ -13,7 +13,7 @@ GStreamer codecs, and CA certificates. For sign-in across launches, install
 libsecret's `secret-tool` and enable a Secret Service provider in your desktop session.
 
 ```sh
-git clone --branch dev https://github.com/itshalti/immich-swipe.git
+git clone --branch main https://github.com/itshalti/immich-swipe.git
 cd immich-swipe
 cargo build --release --locked
 ./target/release/immich-swipe --demo
