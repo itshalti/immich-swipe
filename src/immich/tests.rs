@@ -1,0 +1,152 @@
+use super::*;
+use std::{
+    io::{BufRead, BufReader, Write},
+    net::TcpListener,
+    thread,
+};
+const VERSION: &str = r#"{"major":4,"minor":0,"patch":1,"prerelease":null}"#;
+const PERMS: &str = r#"{"permissions":["asset.read","asset.view","asset.delete"]}"#;
+const PHOTO: &str = r#"{"id":"abc","type":"IMAGE","visibility":"timeline","isOffline":false,"isTrashed":false,"originalFileName":"test.jpg"}"#;
+fn photo() -> Asset {
+    serde_json::from_str(PHOTO).unwrap()
+}
+fn mock(replies: Vec<(u16, String)>) -> (String, thread::JoinHandle<Vec<String>>) {
+    let socket = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", socket.local_addr().unwrap());
+    let handle = thread::spawn(move || {
+        let mut requests = vec![];
+        for (code, body) in replies {
+            let (mut io, _) = socket.accept().unwrap();
+            let mut reader = BufReader::new(&io);
+            let mut req = String::new();
+            let mut len = 0;
+            loop {
+                let mut line = String::new();
+                assert!(reader.read_line(&mut line).unwrap() > 0);
+                if line == "\r\n" {
+                    break;
+                }
+                if let Some(n) = line.to_lowercase().strip_prefix("content-length: ") {
+                    len = n.trim().parse().unwrap();
+                }
+                req.push_str(&line);
+            }
+            assert!(req.to_lowercase().contains("x-api-key: test-only"));
+            let mut buf = vec![0; len];
+            reader.read_exact(&mut buf).unwrap();
+            req.push_str(&String::from_utf8(buf).unwrap());
+            requests.push(req);
+            write!(
+                io,
+                "HTTP/1.1 {code} Test\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        }
+        requests
+    });
+    (url, handle)
+}
+fn server(extra: Vec<(u16, String)>) -> (Server, thread::JoinHandle<Vec<String>>) {
+    let mut replies = vec![(200, VERSION.into()), (200, PERMS.into())];
+    replies.extend(extra);
+    let (url, handle) = mock(replies);
+    (Server::connect(&url, "test-only").unwrap(), handle)
+}
+#[test]
+fn addresses() {
+    assert_eq!(
+        base("https://example.org/photos/api/").unwrap(),
+        "https://example.org/photos/api"
+    );
+    for bad in [
+        "file:///tmp/a",
+        "https://user:key@example.org",
+        "http://host/?key=value",
+        "",
+    ] {
+        assert!(base(bad).is_err());
+    }
+}
+#[test]
+fn refuses_invalid_key_and_incompatible_server() {
+    for responses in [
+        vec![(200, VERSION.into()), (401, String::new())],
+        vec![(200, "{}".into())],
+        vec![(302, String::new())],
+    ] {
+        let (url, h) = mock(responses);
+        assert!(Server::connect(&url, "test-only").is_err());
+        h.join().unwrap();
+    }
+}
+#[test]
+fn fail_closed() {
+    for result in [
+        (200, r#"{"trash":false}"#.into()),
+        (503, String::new()),
+        (200, "{}".into()),
+    ] {
+        let (api, h) = server(vec![result]);
+        assert_eq!(api.trash(&photo()), Err(BLOCKED));
+        let requests = h.join().unwrap();
+        assert!(requests.iter().all(|r| r.starts_with("GET ")));
+    }
+}
+#[test]
+fn browse_only() {
+    let (url, h) = mock(vec![
+        (200, VERSION.into()),
+        (200, r#"{"permissions":["asset.read","asset.view"]}"#.into()),
+    ]);
+    let api = Server::connect(&url, "test-only").unwrap();
+    assert_eq!(api.trash(&photo()), Err(BLOCKED));
+    assert_eq!(h.join().unwrap().len(), 2);
+}
+#[test]
+fn one_item_trash_then_restore() {
+    let (api, h) = server(vec![
+        (200, r#"{"trash":true}"#.into()),
+        (204, String::new()),
+        (200, r#"{"count":1}"#.into()),
+    ]);
+    api.trash(&photo()).unwrap();
+    api.restore(&photo()).unwrap();
+    let req = h.join().unwrap();
+    assert!(req[2].starts_with("GET /api/server/features "));
+    assert!(req[3].starts_with("DELETE /api/assets "));
+    assert!(req[3].ends_with(r#"{"force":false,"ids":["abc"]}"#));
+    assert!(req[4].starts_with("POST /api/trash/restore/assets "));
+    assert!(req[4].ends_with(r#"{"ids":["abc"]}"#));
+}
+#[test]
+fn rejects_failed_restore() {
+    let (api, h) = server(vec![(200, r#"{"count":0}"#.into())]);
+    assert!(api.restore(&photo()).is_err());
+    h.join().unwrap();
+}
+#[test]
+fn page_cursor_dedup_and_preview() {
+    let a: Value = serde_json::from_str(PHOTO).unwrap();
+    let mut hidden = a.clone();
+    hidden["id"] = json!("def");
+    hidden["visibility"] = json!("locked");
+    let (api, h) = server(vec![
+        (
+            200,
+            json!({"assets":{"items":[a,hidden],"nextCursor":"next"}}).to_string(),
+        ),
+        (
+            200,
+            json!({"assets":{"items":[a],"nextCursor":null}}).to_string(),
+        ),
+        (200, "preview".into()),
+    ]);
+    let list = api.list().unwrap();
+    assert_eq!(list.len(), 1);
+    let f = api.download(&list[0]).unwrap();
+    assert_eq!(std::fs::read(f.path()).unwrap(), b"preview");
+    let req = h.join().unwrap();
+    assert!(req[3].contains(r#""cursor":"next""#));
+    assert!(req[4].starts_with("GET /api/assets/abc/thumbnail?size=preview "));
+}

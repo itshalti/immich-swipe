@@ -1,0 +1,202 @@
+use rand::seq::SliceRandom;
+use reqwest::{
+    Url,
+    blocking::{Client, Response},
+    header::{HeaderMap, HeaderValue},
+    redirect::Policy,
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{collections::HashSet, io::Read, time::Duration};
+use tempfile::NamedTempFile;
+
+pub type Result<T> = std::result::Result<T, &'static str>;
+pub const BLOCKED: &str = "Trash is unavailable. You can still keep items.";
+const NETWORK: &str = "Cannot reach Immich. Check the address and connection.";
+const INVALID: &str = "Unexpected response. Check your Immich version and server URL.";
+const KEY: &str = "Check your API key and permissions.";
+const URL: &str = "Enter a server URL with https:// or http:// and no credentials.";
+const MEDIA: &str = "Cannot load this item. Retry or skip it.";
+#[derive(Clone)]
+pub struct Server {
+    client: Client,
+    base: String,
+    delete: bool,
+}
+#[derive(Clone, Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Asset {
+    pub id: String,
+    pub original_file_name: String,
+    #[serde(rename = "type")]
+    kind: String,
+    visibility: String,
+    is_trashed: bool,
+    is_offline: bool,
+}
+impl Asset {
+    pub fn video(&self) -> bool {
+        self.kind == "VIDEO"
+    }
+    fn visible(&self) -> bool {
+        !self.is_trashed
+            && !self.is_offline
+            && self.visibility == "timeline"
+            && matches!(self.kind.as_str(), "IMAGE" | "VIDEO")
+            && !self.id.is_empty()
+            && self.id.bytes().all(|c| c.is_ascii_hexdigit() || c == b'-')
+    }
+}
+fn base(raw: &str) -> Result<String> {
+    let url = Url::parse(raw.trim()).map_err(|_| URL)?;
+    if !matches!(url.scheme(), "http" | "https")
+        || !url.has_host()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(URL);
+    }
+    let root = url.as_str().trim_end_matches('/');
+    Ok(format!("{}/api", root.strip_suffix("/api").unwrap_or(root)))
+}
+fn checked(r: reqwest::Result<Response>) -> Result<Response> {
+    let r = r.map_err(|_| NETWORK)?;
+    match r.status().as_u16() {
+        200..=299 => Ok(r),
+        401 | 403 => Err(KEY),
+        _ => Err(INVALID),
+    }
+}
+fn data(r: reqwest::Result<Response>) -> Result<Value> {
+    checked(r)?.json().map_err(|_| INVALID)
+}
+impl Server {
+    pub fn connect(address: &str, key: &str) -> Result<Self> {
+        let base = base(address)?;
+        let mut headers = HeaderMap::new();
+        if key.trim().is_empty() {
+            return Err(KEY);
+        }
+        let mut token = HeaderValue::from_str(key.trim()).map_err(|_| KEY)?;
+        token.set_sensitive(true);
+        headers.insert("x-api-key", token);
+        let client = Client::builder()
+            .default_headers(headers)
+            .redirect(Policy::none())
+            .connect_timeout(Duration::from_secs(8))
+            .timeout(Duration::from_secs(25))
+            .build()
+            .map_err(|_| NETWORK)?;
+        let mut api = Self {
+            client,
+            base,
+            delete: false,
+        };
+        let v = api.get("/server/version")?;
+        if v["major"] != 4 || v["minor"] != 0 || v["patch"] != 1 || !v["prerelease"].is_null() {
+            return Err("This build supports Immich 4.0.1. Check for an updated build.");
+        }
+        let key = api.get("/api-keys/me")?;
+        let permissions = key["permissions"].as_array().ok_or(KEY)?;
+        let can = |p: &str| permissions.iter().any(|s| s == p || s == "all");
+        if !can("asset.read") || !can("asset.view") {
+            return Err("Enable asset.read and asset.view for this key.");
+        }
+        api.delete = can("asset.delete");
+        Ok(api)
+    }
+    fn get(&self, path: &str) -> Result<Value> {
+        data(self.client.get(format!("{}{path}", self.base)).send())
+    }
+    pub fn safe(&self) -> bool {
+        self.delete
+            && self
+                .get("/server/features")
+                .is_ok_and(|f| f["trash"] == true)
+    }
+    pub fn list(&self) -> Result<Vec<Asset>> {
+        let mut body = json!({"size":500,"filter":{"visibility":{"eq":"timeline"}}});
+        let mut items = vec![];
+        let mut seen = HashSet::new();
+        let mut cursors = HashSet::new();
+        loop {
+            let page = data(
+                self.client
+                    .post(format!("{}/search/metadata", self.base))
+                    .json(&body)
+                    .send(),
+            )?;
+            let assets = &page["assets"];
+            for value in assets["items"].as_array().ok_or(INVALID)? {
+                let asset: Asset = serde_json::from_value(value.clone()).map_err(|_| INVALID)?;
+                if asset.visible() && seen.insert(asset.id.clone()) {
+                    items.push(asset)
+                }
+            }
+            match &assets["nextCursor"] {
+                Value::Null => break,
+                Value::String(c) if !c.is_empty() && cursors.insert(c.clone()) => {
+                    body["cursor"] = json!(c)
+                }
+                _ => return Err(INVALID),
+            }
+        }
+        items.shuffle(&mut rand::rng());
+        Ok(items)
+    }
+    pub fn download(&self, a: &Asset) -> Result<NamedTempFile> {
+        let path = if a.video() {
+            "video/playback"
+        } else {
+            "thumbnail?size=preview"
+        };
+        let response = checked(
+            self.client
+                .get(format!("{}/assets/{}/{path}", self.base, a.id))
+                .timeout(Duration::from_secs(180))
+                .send(),
+        )?;
+        let limit = if a.video() { 2_u64 << 30 } else { 64_u64 << 20 };
+        if response.content_length().is_some_and(|s| s > limit) {
+            return Err(MEDIA);
+        }
+        let mut file = NamedTempFile::new().map_err(|_| MEDIA)?;
+        let size = std::io::copy(&mut response.take(limit + 1), &mut file).map_err(|_| MEDIA)?;
+        if size == 0 || size > limit {
+            return Err(MEDIA);
+        }
+        Ok(file)
+    }
+    pub fn trash(&self, a: &Asset) -> Result<()> {
+        if !self.safe() {
+            return Err(BLOCKED);
+        }
+        let r = checked(
+            self.client
+                .delete(format!("{}/assets", self.base))
+                .json(&json!({"ids":[a.id],"force":false}))
+                .send(),
+        )
+        .map_err(|_| "Trash not confirmed. Check Immich before retrying.")?;
+        if r.status() != 204 {
+            return Err(INVALID);
+        }
+        Ok(())
+    }
+    pub fn restore(&self, a: &Asset) -> Result<()> {
+        let r = data(
+            self.client
+                .post(format!("{}/trash/restore/assets", self.base))
+                .json(&json!({"ids":[a.id]}))
+                .send(),
+        )?;
+        if r["count"] != 1 {
+            return Err("Restore not confirmed. Check the Immich trash.");
+        }
+        Ok(())
+    }
+}
+#[cfg(test)]
+mod tests;
