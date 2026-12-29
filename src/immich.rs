@@ -39,6 +39,16 @@ pub struct Asset {
     is_offline: bool,
 }
 impl Asset {
+    pub fn sample(number: usize, title: &str) -> Self {
+        Self {
+            id: format!("demo-{number}"),
+            original_file_name: title.into(),
+            kind: "IMAGE".into(),
+            visibility: "timeline".into(),
+            is_trashed: false,
+            is_offline: false,
+        }
+    }
     pub fn video(&self) -> bool {
         self.kind == "VIDEO"
     }

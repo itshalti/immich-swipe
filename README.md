@@ -16,12 +16,16 @@ libsecret's `secret-tool` and enable a Secret Service provider in your desktop s
 git clone --branch dev https://github.com/itshalti/immich-swipe.git
 cd immich-swipe
 cargo build --release --locked
-./target/release/immich-swipe --read-only
+./target/release/immich-swipe --demo
 ```
+
+## Offline demo
+
+`--demo` starts with three locally generated cards. It never loads credentials, contacts Immich or reads your photos. Trash and Undo only affect the demo queue. Restart demo resets the cards.
 
 ## Connect
 
-Use `--read-only` for a live library. It blocks both trash and restore in the API client,
+Unlike the demo, `--read-only` loads real library items. It blocks both trash and restore in the API client,
 disables Trash in the interface and bypasses credential storage for the session.
 Omit the flag for normal mode only when you intend to change the library.
 

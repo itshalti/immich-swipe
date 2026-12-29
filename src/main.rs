@@ -1,3 +1,4 @@
+mod demo;
 #[path = "../locales/en.rs"]
 mod en;
 mod session;
@@ -8,26 +9,27 @@ use gtk::{
     prelude::*,
 };
 use immich_swipe::storage::Login;
-use session::{Action, Event};
+use session::{Action, Event, Mode};
 use std::time::Duration;
 
 fn main() -> glib::ExitCode {
-    let read_only = match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
-        [] => false,
-        [flag] if flag == "--read-only" => true,
+    let mode = match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
+        [] => Mode::Normal,
+        [flag] if flag == "--read-only" => Mode::ReadOnly,
+        [flag] if flag == "--demo" => Mode::Demo,
         _ => {
-            eprintln!("Usage: immich-swipe [--read-only]");
+            eprintln!("Usage: immich-swipe [--read-only | --demo]");
             return glib::ExitCode::FAILURE;
         }
     };
     let app = gtk::Application::builder()
-        .application_id(if read_only {
-            "io.github.itshalti.ImmichSwipe.ReadOnly"
-        } else {
-            "io.github.itshalti.ImmichSwipe"
+        .application_id(match mode {
+            Mode::ReadOnly => "io.github.itshalti.ImmichSwipe.ReadOnly",
+            Mode::Demo => "io.github.itshalti.ImmichSwipe.Demo",
+            Mode::Normal => "io.github.itshalti.ImmichSwipe",
         })
         .build();
-    app.connect_activate(move |app| build(app, read_only));
+    app.connect_activate(move |app| build(app, mode));
     app.run_with_args(&["immich-swipe"])
 }
 fn label(text: &str, class: &str) -> Label {
@@ -41,20 +43,22 @@ fn button(text: &str, class: &str) -> Button {
     b.add_css_class(class);
     b
 }
-fn build(app: &gtk::Application, read_only: bool) {
+fn build(app: &gtk::Application, mode: Mode) {
     if let Some(window) = app.active_window() {
         window.present();
         return;
     }
-    let (tx, rx) = session::start(read_only);
-    build_ui(app, tx, rx, read_only);
+    let (tx, rx) = session::start(mode);
+    build_ui(app, tx, rx, mode);
 }
 fn build_ui(
     app: &gtk::Application,
     tx: std::sync::mpsc::Sender<Action>,
     rx: std::sync::mpsc::Receiver<Event>,
-    read_only: bool,
+    mode: Mode,
 ) {
+    let read_only = mode == Mode::ReadOnly;
+    let demo = mode == Mode::Demo;
     let css = gtk::CssProvider::new();
     css.load_from_string(include_str!("style.css"));
     gtk::style_context_add_provider_for_display(
@@ -64,7 +68,9 @@ fn build_ui(
     );
     let window = gtk::ApplicationWindow::builder()
         .application(app)
-        .title(if read_only {
+        .title(if demo {
+            "Immich Swipe · Offline demo"
+        } else if read_only {
             "Immich Swipe · Read only"
         } else {
             "Immich Swipe"
@@ -134,7 +140,7 @@ fn build_ui(
     name.set_hexpand(true);
     name.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
     top.append(&name);
-    let change = button("Connection", "plain");
+    let change = button(if demo { "Restart demo" } else { "Connection" }, "plain");
     top.append(&change);
     review.append(&top);
     let stage = gtk::Stack::new();
@@ -165,6 +171,9 @@ fn build_ui(
     review.append(&actions);
     pages.add_named(&review, Some("review"));
     window.set_child(Some(&pages));
+    if demo {
+        pages.set_visible_child_name("loading");
+    }
     login.set_sensitive(false);
     connect.connect_clicked({
         let (url, key, login, tx, message) = (
@@ -237,8 +246,8 @@ fn build_ui(
                 filename.set_text("");
                 key.set_text("");
                 message.set_text(en::SECURITY);
-                login.set_sensitive(true);
-                p.set_visible_child_name("login");
+                login.set_sensitive(!demo);
+                p.set_visible_child_name(if demo { "loading" } else { "login" });
                 let _ = tx.send(Action::Disconnect);
             }
         }
@@ -450,7 +459,9 @@ fn build_ui(
                     trash.set_sensitive(ready && safe && !read_only);
                     retry.set_visible(remaining > 0 && (!ready || (!safe && !read_only)));
                     skip.set_visible(remaining > 0 && !ready);
-                    if read_only {
+                    if demo {
+                        status.set_text("Offline demo   ·   Trash is simulated   ·   Ctrl+Z  Undo");
+                    } else if read_only {
                         status.set_text("Read only   ·   Keep →    Ctrl+Z  Undo");
                     } else {
                         status.set_text(&format!(
@@ -513,7 +524,7 @@ mod ui_tests {
         app.register(None::<&gtk::gio::Cancellable>).unwrap();
         let (send, events) = channel();
         let (actions, recv) = channel();
-        build_ui(&app, actions, events, false);
+        build_ui(&app, actions, events, Mode::Normal);
         let win = app.active_window().unwrap();
         let get = |s| button_in(win.upcast_ref(), s).unwrap();
         send.send(Event::Saved(None)).unwrap();
@@ -633,5 +644,34 @@ mod ui_tests {
             eprintln!("Video advanced, paused, resumed and ended without a decision.");
         }
         win.close();
+        pump();
+        let (actions, events) = session::start(Mode::Demo);
+        build_ui(&app, actions, events, Mode::Demo);
+        let demo = app.active_window().unwrap();
+        let control = |s| button_in(demo.upcast_ref(), s).unwrap();
+        let wait_for_card = || {
+            for _ in 0..30 {
+                pump();
+                if control("Keep").is_mapped() && control("Keep").is_sensitive() {
+                    return;
+                }
+            }
+            panic!("Demo did not open a card")
+        };
+        wait_for_card();
+        assert!(!control("Connect").is_mapped());
+        assert!(!control("Undo").is_sensitive());
+        control("Trash").emit_clicked();
+        wait_for_card();
+        assert!(control("Undo").is_sensitive());
+        control("Undo").emit_clicked();
+        wait_for_card();
+        assert!(!control("Undo").is_sensitive());
+        control("Keep").emit_clicked();
+        wait_for_card();
+        control("Restart demo").emit_clicked();
+        wait_for_card();
+        assert!(!control("Undo").is_sensitive());
+        demo.close();
     }
 }
