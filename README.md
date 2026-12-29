@@ -1,9 +1,7 @@
 # Immich Swipe
 
 A Linux desktop client for reviewing one random Immich photo or video at a time.
-Version **0.1.0-beta.1** targets stable Immich 4.0.x. The [release checks](docs/beta-1-checks.md) used an isolated Immich 4.0.1 instance with synthetic media. Start with the offline demo.
-
-This branch includes [post-beta features](docs/phase5-checks.md). The build below uses `main`. For the original beta use the `v0.1.0-beta.1` tag.
+Version **1.0.0** supports stable Immich 4.0.x. The [release checks](docs/1.0-checks.md) used isolated Immich 4.0.0 and 4.0.1 servers and synthetic media. Start with the offline demo.
 
 ## Build from source
 
@@ -36,7 +34,7 @@ disables Trash in the interface and bypasses credential storage for the session.
 Omit the flag for normal mode only when you intend to change the library.
 
 Create an API key in Immich with `asset.read` and `asset.view`. Start with those
-permissions for read-only review. Add `asset.delete` only to test trash and restore.
+permissions for read-only review. Add `asset.delete` only if you want to move items to trash and restore them.
 Immich does not scope this permission to reversible actions alone.
 
 Enter your server URL and API key. Use HTTPS. HTTP transmits credentials in
