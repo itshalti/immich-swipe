@@ -43,6 +43,20 @@ fn button(text: &str, class: &str) -> Button {
     b.add_css_class(class);
     b
 }
+fn toggle_mute(stream: &gtk::MediaStream) {
+    if stream.is_muted() || stream.volume() == 0.0 {
+        if stream.volume() == 0.0 {
+            stream.set_volume(1.0);
+        }
+        stream.set_muted(false);
+    } else {
+        // GTK media controls also zero the volume when the mute icon changes.
+        let volume = stream.volume();
+        stream.set_muted(true);
+        stream.set_volume(volume);
+    }
+}
+
 fn at_end(stream: &gtk::MediaStream) -> bool {
     stream.is_ended()
         || (!stream.is_playing()
@@ -384,7 +398,8 @@ fn build_ui(
             use glib::Propagation::*;
             if matches!(k, gdk::Key::Left | gdk::Key::Right | gdk::Key::Up)
                 && review.is_mapped()
-                && held.replace(Some(k)) == Some(k)
+                && (held.replace(Some(k)) == Some(k)
+                    || mods.intersects(gtk::accelerator_get_default_mod_mask()))
             {
                 return Stop;
             }
@@ -401,7 +416,7 @@ fn build_ui(
                 gdk::Key::space | gdk::Key::m | gdk::Key::M => {
                     if let Some(stream) = video.media_stream() {
                         if k != gdk::Key::space {
-                            stream.set_muted(!stream.is_muted())
+                            toggle_mute(&stream)
                         } else if stream.is_playing() {
                             stream.pause()
                         } else {
@@ -761,6 +776,14 @@ mod ui_tests {
             }
             assert!(stream.error().is_none(), "{:?}", stream.error());
             assert!(stream.timestamp() > 0 && !stream.is_muted());
+            stream.set_volume(0.375);
+            toggle_mute(&stream);
+            pump();
+            assert!(stream.is_muted());
+            toggle_mute(&stream);
+            pump();
+            assert!(!stream.is_muted());
+            assert!((stream.volume() - 0.375).abs() < 0.001);
             stream.pause();
             assert!(!stream.is_playing());
             stream.play();
