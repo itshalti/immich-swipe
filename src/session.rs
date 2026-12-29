@@ -26,6 +26,8 @@ pub enum Event {
     },
     Failed(&'static str),
     Loading,
+    Transfer(Sender<()>),
+    Progress(u64, Option<u64>),
 }
 #[derive(Default)]
 struct Queue {
@@ -95,13 +97,22 @@ impl Session {
         }
         Ok(())
     }
-    fn show(&self) -> Event {
+    fn show(&self, events: &Sender<Event>) -> Event {
         let item = self.queue.todo.last().map(|a| {
-            (
-                a.original_file_name.clone(),
-                a.video(),
-                self.api.download(a),
-            )
+            let (cancel, rx) = channel();
+            let _ = events.send(Event::Transfer(cancel));
+            let mut last = None;
+            let result = self.api.download_with_progress(a, |bytes, total| {
+                if !matches!(rx.try_recv(), Err(std::sync::mpsc::TryRecvError::Empty)) {
+                    return false;
+                }
+                if last.is_none_or(|t: std::time::Instant| t.elapsed().as_millis() >= 100) {
+                    last = Some(std::time::Instant::now());
+                    return events.send(Event::Progress(bytes, total)).is_ok();
+                }
+                true
+            });
+            (a.original_file_name.clone(), a.video(), result)
         });
         Event::Ready {
             item,
@@ -144,7 +155,7 @@ pub fn start(read_only: bool) -> (Sender<Action>, Receiver<Event>) {
                 }
             }
             if let Some(s) = &session
-                && (events.send(Event::Loading).is_err() || events.send(s.show()).is_err())
+                && (events.send(Event::Loading).is_err() || events.send(s.show(&events)).is_err())
             {
                 break;
             }

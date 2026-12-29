@@ -192,3 +192,18 @@ fn read_only_denies_both_writes_even_with_all_permissions() {
     assert_eq!(requests.len(), 3);
     assert!(requests[2].starts_with("POST /api/search/metadata "));
 }
+
+#[test]
+fn cancel_drops_partial_media_and_allows_retry() {
+    let (api, h) = server(vec![(200, "partial".into()), (200, "complete".into())]);
+    let mut saw_bytes = false;
+    let cancelled = api.download_with_progress(&photo(), |n, total| {
+        assert_eq!(total, Some(7));
+        saw_bytes = n > 0;
+        n == 0
+    });
+    assert!(saw_bytes && cancelled.is_err());
+    let file = api.download(&photo()).unwrap();
+    assert_eq!(std::fs::read(file.path()).unwrap(), b"complete");
+    assert!(h.join().unwrap().iter().all(|r| r.starts_with("GET ")));
+}

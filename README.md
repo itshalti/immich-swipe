@@ -54,6 +54,8 @@ error leaves the result uncertain, verify it in Immich before retrying.
 
 The app reads timeline metadata before shuffling. It downloads the current
 preview or playback file to a private temporary file before displaying it.
+The loading screen shows transfer progress. Cancel stops at a chunk boundary.
+Use Retry or Skip afterwards. Cancellation leaves the item unchanged in Immich.
 Large libraries and videos can take time. Limits are 64 MiB per photo preview
 and 2 GiB per video. Review history lasts only for this session. Persistent
 history, filters, totals and translations are planned after beta.

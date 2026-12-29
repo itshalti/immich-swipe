@@ -101,6 +101,29 @@ fn build_ui(
     login.append(&message);
     let scroll = gtk::ScrolledWindow::builder().child(&login).build();
     pages.add_named(&scroll, Some("login"));
+    let loading = Row::new(Vertical, 16);
+    loading.set_halign(Align::Center);
+    loading.set_valign(Align::Center);
+    loading.set_size_request(300, -1);
+    let progress = gtk::ProgressBar::new();
+    let amount = label(en::BUSY, "muted");
+    let cancel = button("Cancel download", "plain");
+    let pending = std::rc::Rc::new(std::cell::RefCell::new(None::<std::sync::mpsc::Sender<()>>));
+    cancel.connect_clicked({
+        let pending = pending.clone();
+        move |b| {
+            if let Some(tx) = pending.borrow_mut().take() {
+                let _ = tx.send(());
+            }
+            b.set_sensitive(false);
+            b.set_label("Cancelling…");
+        }
+    });
+    loading.append(&label("IMMICH SWIPE", "brand"));
+    loading.append(&amount);
+    loading.append(&progress);
+    loading.append(&cancel);
+    pages.add_named(&loading, Some("loading"));
     let review = Row::new(Vertical, 12);
     for side in ["margin-top", "margin-bottom", "margin-start", "margin-end"] {
         review.set_property(side, 18i32)
@@ -317,7 +340,11 @@ fn build_ui(
                 }
                 Event::Loading => {
                     key.set_text("");
-                    pages.set_visible_child_name("review");
+                    pages.set_visible_child_name("loading");
+                    amount.set_text(en::BUSY);
+                    progress.set_fraction(0.);
+                    cancel.set_sensitive(false);
+                    cancel.set_label("Cancel download");
                     review.set_sensitive(false);
                     video.set_media_stream(None::<&gtk::MediaStream>);
                     picture.set_paintable(None::<&gdk::Paintable>);
@@ -325,6 +352,20 @@ fn build_ui(
                     stage.set_visible_child_name("empty");
                     empty.set_text(en::BUSY);
                     status.set_text("");
+                }
+                Event::Transfer(tx) => {
+                    pending.replace(Some(tx));
+                    cancel.set_sensitive(true);
+                }
+                Event::Progress(bytes, total) => {
+                    let mib = bytes as f64 / 1048576.;
+                    if let Some(size) = total.filter(|s| *s > 0) {
+                        progress.set_fraction((bytes as f64 / size as f64).min(1.));
+                        amount.set_text(&format!("{mib:.1} / {:.1} MiB", size as f64 / 1048576.));
+                    } else {
+                        progress.pulse();
+                        amount.set_text(&format!("{mib:.1} MiB"));
+                    }
                 }
                 Event::Failed(e) => {
                     status.set_text(e);
@@ -341,6 +382,8 @@ fn build_ui(
                     safe,
                     saved,
                 } => {
+                    pending.borrow_mut().take();
+                    pages.set_visible_child_name("review");
                     review.set_sensitive(true);
                     undo.set_sensitive(can_undo);
                     let mut ready = false;
@@ -495,6 +538,25 @@ mod ui_tests {
             .unwrap();
             pump();
         };
+        let (cancel, wait) = channel();
+        send.send(Event::Loading).unwrap();
+        send.send(Event::Transfer(cancel)).unwrap();
+        send.send(Event::Progress(128, Some(512))).unwrap();
+        pump();
+        get("Cancel download").emit_clicked();
+        assert!(wait.try_recv().is_ok());
+        send.send(Event::Ready {
+            item: Some(("Sample".into(), false, Err("Cancelled"))),
+            remaining: 1,
+            undo: false,
+            safe: true,
+            saved: true,
+        })
+        .unwrap();
+        pump();
+        assert!(!get("Trash").is_sensitive() && !get("Keep").is_sensitive());
+        get("Retry").emit_clicked();
+        assert!(matches!(recv.try_recv(), Ok(Action::Retry)));
         ready(false);
         assert!(!get("Trash").is_sensitive());
         get("Trash").emit_clicked();

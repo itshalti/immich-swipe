@@ -7,7 +7,11 @@ use reqwest::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{collections::HashSet, io::Read, time::Duration};
+use std::{
+    collections::HashSet,
+    io::{Read, Write},
+    time::Duration,
+};
 use tempfile::NamedTempFile;
 
 pub type Result<T> = std::result::Result<T, &'static str>;
@@ -157,24 +161,48 @@ impl Server {
         Ok(items)
     }
     pub fn download(&self, a: &Asset) -> Result<NamedTempFile> {
+        self.download_with_progress(a, |_, _| true)
+    }
+    /// Return false from the callback to stop at a chunk boundary.
+    pub fn download_with_progress(
+        &self,
+        a: &Asset,
+        mut progress: impl FnMut(u64, Option<u64>) -> bool,
+    ) -> Result<NamedTempFile> {
         let path = if a.video() {
             "video/playback"
         } else {
             "thumbnail?size=preview"
         };
-        let response = checked(
+        let mut response = checked(
             self.client
                 .get(format!("{}/assets/{}/{path}", self.base, a.id))
                 .timeout(Duration::from_secs(180))
                 .send(),
         )?;
         let limit = if a.video() { 2_u64 << 30 } else { 64_u64 << 20 };
-        if response.content_length().is_some_and(|s| s > limit) {
+        let total = response.content_length();
+        if total.is_some_and(|s| s > limit) {
             return Err(MEDIA);
         }
         let mut file = NamedTempFile::new().map_err(|_| MEDIA)?;
-        let size = std::io::copy(&mut response.take(limit + 1), &mut file).map_err(|_| MEDIA)?;
-        if size == 0 || size > limit {
+        let mut buf = vec![0; 64 * 1024];
+        let mut size = 0;
+        loop {
+            if !progress(size, total) {
+                return Err("Download cancelled. Retry or skip this item.");
+            }
+            let n = response.read(&mut buf).map_err(|_| MEDIA)?;
+            if n == 0 {
+                break;
+            }
+            size += n as u64;
+            if size > limit {
+                return Err(MEDIA);
+            }
+            file.write_all(&buf[..n]).map_err(|_| MEDIA)?;
+        }
+        if size == 0 || total.is_some_and(|expected| size != expected) {
             return Err(MEDIA);
         }
         Ok(file)
