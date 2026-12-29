@@ -43,6 +43,30 @@ fn button(text: &str, class: &str) -> Button {
     b.add_css_class(class);
     b
 }
+fn at_end(stream: &gtk::MediaStream) -> bool {
+    stream.is_ended()
+        || (!stream.is_playing()
+            && stream.duration() > 0
+            && stream.timestamp() >= stream.duration().saturating_sub(2_000))
+}
+
+fn hold_last_frame(stream: &gtk::MediaFile) {
+    stream.connect_ended_notify(|media| {
+        if !media.is_ended() || !media.is_seekable() || media.duration() <= 0 {
+            return;
+        }
+        // The GTK backend rewinds on EOS. Seek after its state transition.
+        let weak = media.downgrade();
+        glib::idle_add_local_once(move || {
+            if let Some(media) = weak.upgrade()
+                && media.is_ended()
+                && !media.is_playing()
+            {
+                media.seek((media.duration() - 1_000).max(0));
+            }
+        });
+    });
+}
 fn build(app: &gtk::Application, mode: Mode) {
     if let Some(window) = app.active_window() {
         window.present();
@@ -135,7 +159,9 @@ fn build_ui(
         review.set_property(side, 18i32)
     }
     let top = Row::new(Horizontal, 12);
-    top.append(&label("IMMICH SWIPE", "brand"));
+    let brand = label("IMMICH SWIPE", "brand");
+    brand.set_wrap(false);
+    top.append(&brand);
     let name = Label::new(None);
     name.set_hexpand(true);
     name.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
@@ -315,7 +341,7 @@ fn build_ui(
                         } else if stream.is_playing() {
                             stream.pause()
                         } else {
-                            if stream.is_ended() {
+                            if at_end(&stream) {
                                 stream.seek(0)
                             }
                             stream.play()
@@ -428,6 +454,7 @@ fn build_ui(
                                         });
                                         stream.set_muted(false);
                                         stream.set_loop(false);
+                                        hold_last_frame(&stream);
                                         video.set_media_stream(Some(&stream));
                                         stream.set_filename(Some(file.path()));
                                         stage.set_visible_child_name("video");
@@ -459,7 +486,13 @@ fn build_ui(
                     trash.set_sensitive(ready && safe && !read_only);
                     retry.set_visible(remaining > 0 && (!ready || (!safe && !read_only)));
                     skip.set_visible(remaining > 0 && !ready);
-                    if demo {
+                    if remaining == 0 {
+                        status.set_text(if can_undo {
+                            "Ctrl+Z  Undo last decision"
+                        } else {
+                            "No more items in this session."
+                        });
+                    } else if demo {
                         status.set_text("Offline demo   ·   Trash is simulated   ·   Ctrl+Z  Undo");
                     } else if read_only {
                         status.set_text("Read only   ·   Keep →    Ctrl+Z  Undo");
@@ -634,12 +667,14 @@ mod ui_tests {
             assert!(!stream.is_playing());
             stream.play();
             for _ in 0..60 {
-                if stream.is_ended() {
+                if at_end(&stream) {
                     break;
                 }
                 pump();
             }
-            assert!(stream.is_ended());
+            pump();
+            assert!(at_end(&stream));
+            assert!(stream.timestamp() >= stream.duration() - 50_000);
             assert!(recv.try_recv().is_err());
             eprintln!("Video advanced, paused, resumed and ended without a decision.");
         }
