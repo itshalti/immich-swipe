@@ -263,3 +263,23 @@ fn filters_use_album_scope_and_refresh_favorite_guard() {
     assert!(req[4].contains(r#""withExif":true"#));
     assert!(req.iter().all(|s| !s.starts_with("DELETE ")));
 }
+
+#[test]
+fn minimal_profile_and_uncertain_favorites() {
+    let (url, h) = mock(vec![
+        (200, VERSION.into()),
+        (
+            200,
+            r#"{"id":"key-a","permissions":["asset.read","asset.view","asset.delete"]}"#.into(),
+        ),
+        (200, r#"{"id":"abc"}"#.into()),
+        (200, r#"{"id":"other","isFavorite":false}"#.into()),
+    ]);
+    let api = Server::connect(&url, "test-only").unwrap();
+    assert!(api.profile().unwrap().ends_with("key:key-a"));
+    assert!(api.albums().is_err());
+    for _ in 0..2 {
+        assert!(api.trash_filtered(&photo(), true).is_err());
+    }
+    assert!(h.join().unwrap().iter().all(|s| s.starts_with("GET ")));
+}
