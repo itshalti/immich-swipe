@@ -1,6 +1,7 @@
 mod demo;
 #[path = "../locales/en.rs"]
 mod en;
+mod panel;
 mod session;
 use gtk::{
     Align, Box as Row, Button, Label,
@@ -166,9 +167,16 @@ fn build_ui(
     name.set_hexpand(true);
     name.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
     top.append(&name);
+    let filters = button("Filters", "plain");
+    let stats = button("Stats", "plain");
+    top.append(&filters);
+    top.append(&stats);
     let change = button(if demo { "Restart demo" } else { "Connection" }, "plain");
     top.append(&change);
     review.append(&top);
+    let count = gtk::ProgressBar::new();
+    count.set_show_text(true);
+    review.append(&count);
     let stage = gtk::Stack::new();
     stage.set_vexpand(true);
     stage.add_css_class("stage");
@@ -181,6 +189,21 @@ fn build_ui(
     stage.add_named(&picture, Some("picture"));
     stage.add_named(&video, Some("video"));
     stage.add_named(&empty, Some("empty"));
+    let finish = Row::new(Vertical, 18);
+    finish.set_halign(Align::Center);
+    finish.set_valign(Align::Center);
+    let summary = label("", "muted");
+    summary.set_justify(gtk::Justification::Center);
+    let again = button("Change filters", "keep");
+    again.set_halign(Align::Center);
+    again.connect_clicked({
+        let filters = filters.clone();
+        move |_| filters.emit_clicked()
+    });
+    finish.append(&label(en::DONE, "heading"));
+    finish.append(&summary);
+    finish.append(&again);
+    stage.add_named(&finish, Some("finish"));
     review.append(&stage);
     let status = label("", "muted");
     review.append(&status);
@@ -190,7 +213,7 @@ fn build_ui(
     let undo = button("Undo", "plain");
     let keep = button("Keep   →", "keep");
     let retry = button("Retry", "plain");
-    let skip = button("Skip", "plain");
+    let skip = button("↑   Skip", "plain");
     for b in [&trash, &undo, &keep, &retry, &skip] {
         actions.append(b)
     }
@@ -252,6 +275,35 @@ fn build_ui(
             });
         });
     }
+    let snapshot = std::rc::Rc::new(std::cell::RefCell::new(None));
+    for (control, show_stats) in [(&filters, false), (&stats, true)] {
+        let (snapshot, tx) = (snapshot.clone(), tx.clone());
+        let (window, review) = (window.downgrade(), review.downgrade());
+        let (status, video) = (status.clone(), video.clone());
+        control.connect_clicked(move |_| {
+            let (Some(parent), Some(review)) = (window.upgrade(), review.upgrade()) else {
+                return;
+            };
+            let snapshot = snapshot.borrow();
+            let Some(data) = snapshot.as_ref() else {
+                return;
+            };
+            if let Some(stream) = video.media_stream() {
+                stream.pause()
+            }
+            let (tx, status) = (tx.clone(), status.clone());
+            let submit = move |action| {
+                review.set_sensitive(false);
+                status.set_text("Working…");
+                let _ = tx.send(action);
+            };
+            if show_stats {
+                panel::stats(&parent, data, submit)
+            } else {
+                panel::filters(&parent, data, submit)
+            }
+        });
+    }
     let media = std::rc::Rc::new(std::cell::RefCell::new(None));
     change.connect_clicked({
         let media = media.clone();
@@ -310,6 +362,7 @@ fn build_ui(
     });
     keys.set_propagation_phase(gtk::PropagationPhase::Capture);
     keys.connect_key_pressed({
+        let skip = skip.clone();
         let (keep, trash, undo, video, review) = (
             keep.clone(),
             trash.clone(),
@@ -319,7 +372,7 @@ fn build_ui(
         );
         move |_, k, _, mods| {
             use glib::Propagation::*;
-            if matches!(k, gdk::Key::Left | gdk::Key::Right)
+            if matches!(k, gdk::Key::Left | gdk::Key::Right | gdk::Key::Up)
                 && review.is_mapped()
                 && held.replace(Some(k)) == Some(k)
             {
@@ -330,6 +383,7 @@ fn build_ui(
             }
             match k {
                 gdk::Key::Left => trash.emit_clicked(),
+                gdk::Key::Up => skip.emit_clicked(),
                 gdk::Key::Right => keep.emit_clicked(),
                 gdk::Key::z if mods.contains(gdk::ModifierType::CONTROL_MASK) => {
                     undo.emit_clicked()
@@ -402,9 +456,39 @@ fn build_ui(
                         amount.set_text(&format!("{mib:.1} MiB"));
                     }
                 }
+                Event::Summary(data) => {
+                    let s = data.batch;
+                    let reviewed = s.reviewed();
+                    let total = reviewed + data.remaining as u64;
+                    count.set_fraction(reviewed as f64 / total.max(1) as f64);
+                    count.set_text(Some(&format!(
+                        "{reviewed} reviewed   ·   {} left",
+                        data.remaining
+                    )));
+                    summary.set_text(&if reviewed == 0 {
+                        "No remaining items match these filters.".into()
+                    } else {
+                        format!(
+                            "{} reviewed   ·   {} kept   ·   {} skipped\n{} sent to trash   ·   {}",
+                            reviewed,
+                            s.kept,
+                            s.skipped,
+                            s.trashed,
+                            s.volume()
+                        )
+                    });
+                    snapshot.replace(Some(*data));
+                }
                 Event::Failed(e) => {
                     status.set_text(e);
                     review.set_sensitive(true);
+                    if e == immich_swipe::history::RECONNECT {
+                        for control in [
+                            &keep, &trash, &skip, &undo, &retry, &filters, &stats, &again,
+                        ] {
+                            control.set_sensitive(false);
+                        }
+                    }
                     if e == immich_swipe::immich::BLOCKED {
                         trash.set_sensitive(false);
                         retry.set_visible(true)
@@ -420,16 +504,19 @@ fn build_ui(
                     pending.borrow_mut().take();
                     pages.set_visible_child_name("review");
                     review.set_sensitive(true);
+                    for control in [&skip, &retry, &filters, &stats, &again] {
+                        control.set_sensitive(true);
+                    }
                     undo.set_sensitive(can_undo);
                     let mut ready = false;
                     let mut note = if safe { en::HINT } else { en::BLOCK };
                     match item {
                         None => {
-                            name.set_text("All reviewed");
-                            empty.set_text(en::DONE);
+                            name.set_text("");
+                            stage.set_visible_child_name("finish");
                         }
                         Some((title, is_video, result)) => {
-                            name.set_text(&format!("{title}   ·   {remaining} left"));
+                            name.set_text(&title);
                             match result {
                                 Err(e) => empty.set_text(e),
                                 Ok(file) => {
@@ -485,12 +572,14 @@ fn build_ui(
                     keep.set_sensitive(ready);
                     trash.set_sensitive(ready && safe && !read_only);
                     retry.set_visible(remaining > 0 && (!ready || (!safe && !read_only)));
-                    skip.set_visible(remaining > 0 && !ready);
+                    skip.set_visible(remaining > 0);
+                    keep.set_visible(remaining > 0);
+                    trash.set_visible(remaining > 0);
                     if remaining == 0 {
                         status.set_text(if can_undo {
                             "Ctrl+Z  Undo last decision"
                         } else {
-                            "No more items in this session."
+                            "Choose another selection to continue."
                         });
                     } else if demo {
                         status.set_text("Offline demo   ·   Trash is simulated   ·   Ctrl+Z  Undo");
