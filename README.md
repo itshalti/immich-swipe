@@ -3,6 +3,8 @@
 A Linux desktop client for reviewing one random Immich photo or video at a time.
 Version **0.1.0-beta.1** targets stable Immich 4.0.x. The [release checks](docs/beta-1-checks.md) used an isolated Immich 4.0.1 instance with synthetic media. Start with the offline demo.
 
+This branch includes [post-beta features](docs/phase5-checks.md). The build below uses `dev`. For the original beta use the `v0.1.0-beta.1` tag.
+
 ## Build from source
 
 Install Git, a recent stable Rust toolchain with Cargo, a C compiler, pkg-config,
@@ -11,7 +13,7 @@ GStreamer codecs, and CA certificates. For sign-in across launches, install
 libsecret's `secret-tool` and enable a Secret Service provider in your desktop session.
 
 ```sh
-git clone --branch v0.1.0-beta.1 https://github.com/itshalti/immich-swipe.git
+git clone --branch dev https://github.com/itshalti/immich-swipe.git
 cd immich-swipe
 cargo build --release --locked
 ./target/release/immich-swipe --demo
@@ -49,6 +51,7 @@ sign-in screen. It does not erase the saved login.
 | --- | --- |
 | Keep in Immich | Drag right, Right arrow or Keep |
 | Move immediately to Immich trash | Drag left, Left arrow or Trash |
+| Skip until next session | Up arrow or Skip |
 | Undo a decision in this session | Ctrl+Z or Undo |
 | Play, pause or replay | Space |
 | Mute or unmute | M |
@@ -65,8 +68,31 @@ preview or playback file to a private temporary file before displaying it.
 The loading screen shows transfer progress. Cancel stops at a chunk boundary.
 Use Retry or Skip afterwards. Cancellation leaves the item unchanged in Immich.
 Large libraries and videos can take time. Limits are 64 MiB per photo preview
-and 2 GiB per video. Review history lasts only for this session. Persistent
-history, filters, totals and translations are planned after beta.
+and 2 GiB per video.
+
+## Filters and history
+
+Use Filters to start a new selection by type, album (requires `album.read`), creation
+date in UTC or original file size in whole MiB. Bounds include both ends.
+Blank fields have no limit. Missing required metadata excludes that item.
+Exclude favorites also checks the star immediately before a move to trash.
+A change between this check and the move is still possible.
+
+Keep hides the item across selections and restarts. Skip lasts until disconnect
+or exit. Undo works across selections in the current session and returns to
+the selection where the decision was made. Stats shows reviewed, kept, skipped,
+sent to trash and volume for the selection, session and all time. Volume counts
+moves to trash after undo, not disk space reclaimed. Unknown sizes are listed
+separately. To review kept items again, open Stats, tick the confirmation and
+choose Reset kept history. This preserves totals and leaves Immich unchanged.
+
+Normal mode saves kept IDs and counters in SQLite under
+`$XDG_DATA_HOME/immich-swipe` (usually `~/.local/share/immich-swipe`).
+History is local to this computer and server URL. With `user.read` keys for
+the same account share history. Otherwise each key ID has its own history.
+Changing this permission switches profiles. Demo and read-only sessions use
+temporary history only. If a local save fails after a server change, check
+Immich before reconnecting. The change may be missing from totals and undo.
 
 ## Checks
 
