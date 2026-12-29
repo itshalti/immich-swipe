@@ -1,11 +1,9 @@
 # Immich Swipe
 
 A Linux desktop client for reviewing one random Immich photo or video at a time.
-This build accepts stable Immich 4.0.x releases. Read-only access has been tested on 4.0.0.
-The [4.0.1 API](https://github.com/immich-app/immich/releases/tag/v4.0.1) is covered by simulated responses.
-The first beta is pending manual verification. Use a disposable library for testing.
+Version **0.1.0-beta.1** targets stable Immich 4.0.x. The [release checks](docs/beta-1-checks.md) used an isolated Immich 4.0.1 instance with synthetic media. Start with the offline demo.
 
-## Build the development branch
+## Build from source
 
 Install Git, a recent stable Rust toolchain with Cargo, a C compiler, pkg-config,
 GTK 4.12 or later with development files and its GStreamer media backend,
@@ -13,7 +11,7 @@ GStreamer codecs, and CA certificates. For sign-in across launches, install
 libsecret's `secret-tool` and enable a Secret Service provider in your desktop session.
 
 ```sh
-git clone --branch dev https://github.com/itshalti/immich-swipe.git
+git clone --branch v0.1.0-beta.1 https://github.com/itshalti/immich-swipe.git
 cd immich-swipe
 cargo build --release --locked
 ./target/release/immich-swipe --demo
@@ -24,6 +22,12 @@ cargo build --release --locked
 `--demo` starts with three locally generated cards. It never loads credentials, contacts Immich or reads your photos. Trash and Undo only affect the demo queue. Restart demo resets the cards.
 
 ## Connect
+
+```sh
+./target/release/immich-swipe --read-only
+# Normal mode allows immediate moves to trash with a suitably scoped key.
+./target/release/immich-swipe
+```
 
 Unlike the demo, `--read-only` loads real library items. It blocks both trash and restore in the API client,
 disables Trash in the interface and bypasses credential storage for the session.
