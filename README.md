@@ -111,3 +111,16 @@ Before merging to main, manually test the release binary against an isolated
 Immich instance with disposable media. Record the server version, build,
 steps and observed results. Verify sign-in, restart, review, undo, disabled
 trash and network errors. Never test destructive actions on personal files.
+
+## Interface language
+
+Immich Swipe uses the desktop language. The application includes English,
+Russian, German, French, Spanish, Italian, Brazilian Portuguese, Simplified
+Chinese, Japanese and Korean. Unsupported languages fall back to English.
+Install fonts covering the scripts you use. Album and media names come
+directly from Immich and are never translated.
+
+To try a language for one launch, run `LANGUAGE=ru ./target/release/immich-swipe --demo`.
+Available codes are `en ru de fr es it pt zh ja ko`. Dates use the same
+year-month-day order in every language. Size filters take whole MiB.
+See the [localization checks](docs/language-checks.md).
