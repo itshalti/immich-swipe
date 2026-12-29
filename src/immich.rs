@@ -74,6 +74,12 @@ fn data(r: reqwest::Result<Response>) -> Result<Value> {
 }
 impl Server {
     pub fn connect(address: &str, key: &str) -> Result<Self> {
+        Self::open(address, key, true)
+    }
+    pub fn read_only(address: &str, key: &str) -> Result<Self> {
+        Self::open(address, key, false)
+    }
+    fn open(address: &str, key: &str, allow_changes: bool) -> Result<Self> {
         let base = base(address)?;
         let mut headers = HeaderMap::new();
         if key.trim().is_empty() {
@@ -95,8 +101,12 @@ impl Server {
             delete: false,
         };
         let v = api.get("/server/version")?;
-        if v["major"] != 4 || v["minor"] != 0 || v["patch"] != 1 || !v["prerelease"].is_null() {
-            return Err("This build supports Immich 4.0.1. Check for an updated build.");
+        if v["major"].as_u64() != Some(4)
+            || v["minor"].as_u64() != Some(0)
+            || v["patch"].as_u64().is_none()
+            || v.get("prerelease") != Some(&Value::Null)
+        {
+            return Err("This build supports stable Immich 4.0.x releases.");
         }
         let key = api.get("/api-keys/me")?;
         let permissions = key["permissions"].as_array().ok_or(KEY)?;
@@ -104,7 +114,7 @@ impl Server {
         if !can("asset.read") || !can("asset.view") {
             return Err("Enable asset.read and asset.view for this key.");
         }
-        api.delete = can("asset.delete");
+        api.delete = allow_changes && can("asset.delete");
         Ok(api)
     }
     fn get(&self, path: &str) -> Result<Value> {
@@ -186,6 +196,9 @@ impl Server {
         Ok(())
     }
     pub fn restore(&self, a: &Asset) -> Result<()> {
+        if !self.delete {
+            return Err(BLOCKED);
+        }
         let r = data(
             self.client
                 .post(format!("{}/trash/restore/assets", self.base))

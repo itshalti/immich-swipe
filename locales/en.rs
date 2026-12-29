@@ -6,3 +6,4 @@ pub const UNSAVED: &str = "Secret Service unavailable. Login is temporary.";
 pub const BUSY: &str = "Loading…";
 pub const BLOCK: &str = "Trash unavailable · Keep is still available";
 pub const HINT: &str = "←  Trash       Ctrl+Z  Undo       Keep  →";
+pub const READ_ONLY: &str = "Read only · Trash and restore are disabled.\nUse asset.read and asset.view. Login is not saved.";

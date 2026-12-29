@@ -55,11 +55,15 @@ struct Session {
     safe: bool,
 }
 impl Session {
-    fn connect(login: Login) -> Result<Self> {
-        let api = Server::connect(&login.address, &login.key)?;
+    fn connect(login: Login, read_only: bool) -> Result<Self> {
+        let api = if read_only {
+            Server::read_only(&login.address, &login.key)
+        } else {
+            Server::connect(&login.address, &login.key)
+        }?;
         let todo = api.list()?;
         let safe = api.safe();
-        let saved = storage::save(&login).is_some();
+        let saved = !read_only && storage::save(&login).is_some();
         Ok(Self {
             api,
             queue: Queue {
@@ -108,17 +112,18 @@ impl Session {
         }
     }
 }
-pub fn start() -> (Sender<Action>, Receiver<Event>) {
+pub fn start(read_only: bool) -> (Sender<Action>, Receiver<Event>) {
     let (tx, commands) = channel();
     let (events, rx) = channel();
     std::thread::spawn(move || {
-        if events.send(Event::Saved(storage::load())).is_err() {
+        let saved = if read_only { None } else { storage::load() };
+        if events.send(Event::Saved(saved)).is_err() {
             return;
         }
         let mut session = None;
         for command in commands {
             match command {
-                Action::Connect(login) => match Session::connect(login) {
+                Action::Connect(login) => match Session::connect(login, read_only) {
                     Ok(s) => session = Some(s),
                     Err(msg) => {
                         let _ = events.send(Event::LoginError(msg));

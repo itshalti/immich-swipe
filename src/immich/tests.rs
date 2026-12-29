@@ -150,3 +150,45 @@ fn page_cursor_dedup_and_preview() {
     assert!(req[3].contains(r#""cursor":"next""#));
     assert!(req[4].starts_with("GET /api/assets/abc/thumbnail?size=preview "));
 }
+
+#[test]
+fn supports_stable_40_patches_only() {
+    for patch in [0, 1, 2, 100] {
+        let version = json!({"major":4,"minor":0,"patch":patch,"prerelease":null});
+        let (url, h) = mock(vec![(200, version.to_string()), (200, PERMS.into())]);
+        assert!(Server::connect(&url, "test-only").is_ok());
+        h.join().unwrap();
+    }
+    for (field, v) in [
+        ("major", json!(3)),
+        ("major", json!(5)),
+        ("minor", json!(1)),
+        ("patch", json!(-1)),
+        ("patch", json!("1")),
+        ("patch", Value::Null),
+        ("prerelease", json!(0)),
+    ] {
+        let mut version: Value = serde_json::from_str(VERSION).unwrap();
+        version[field] = v;
+        let (url, h) = mock(vec![(200, version.to_string())]);
+        assert!(Server::connect(&url, "test-only").is_err());
+        h.join().unwrap();
+    }
+}
+
+#[test]
+fn read_only_denies_both_writes_even_with_all_permissions() {
+    let (url, h) = mock(vec![
+        (200, VERSION.into()),
+        (200, r#"{"permissions":["all"]}"#.into()),
+        (200, r#"{"assets":{"items":[],"nextCursor":null}}"#.into()),
+    ]);
+    let api = Server::read_only(&url, "test-only").unwrap();
+    assert!(!api.safe());
+    assert_eq!(api.trash(&photo()), Err(BLOCKED));
+    assert_eq!(api.restore(&photo()), Err(BLOCKED));
+    assert!(api.list().unwrap().is_empty());
+    let requests = h.join().unwrap();
+    assert_eq!(requests.len(), 3);
+    assert!(requests[2].starts_with("POST /api/search/metadata "));
+}

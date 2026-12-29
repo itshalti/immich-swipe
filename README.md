@@ -1,8 +1,8 @@
 # Immich Swipe
 
 A Linux desktop client for reviewing one random Immich photo or video at a time.
-The development build targets the [Immich 4.0.1 API](https://github.com/immich-app/immich/releases/tag/v4.0.1).
-It has been tested with simulated API responses, not a live Immich installation.
+This build accepts stable Immich 4.0.x releases. Read-only access has been tested on 4.0.0.
+The [4.0.1 API](https://github.com/immich-app/immich/releases/tag/v4.0.1) is covered by simulated responses.
 The first beta is pending manual verification. Use a disposable library for testing.
 
 ## Build the development branch
@@ -16,10 +16,14 @@ libsecret's `secret-tool` and enable a Secret Service provider in your desktop s
 git clone --branch dev https://github.com/itshalti/immich-swipe.git
 cd immich-swipe
 cargo build --release --locked
-./target/release/immich-swipe
+./target/release/immich-swipe --read-only
 ```
 
 ## Connect
+
+Use `--read-only` for a live library. It blocks both trash and restore in the API client,
+disables Trash in the interface and bypasses credential storage for the session.
+Omit the flag for normal mode only when you intend to change the library.
 
 Create an API key in Immich with `asset.read` and `asset.view`. Start with those
 permissions for read-only review. Add `asset.delete` only to test trash and restore.

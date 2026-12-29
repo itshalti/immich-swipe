@@ -12,11 +12,23 @@ use session::{Action, Event};
 use std::time::Duration;
 
 fn main() -> glib::ExitCode {
+    let read_only = match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
+        [] => false,
+        [flag] if flag == "--read-only" => true,
+        _ => {
+            eprintln!("Usage: immich-swipe [--read-only]");
+            return glib::ExitCode::FAILURE;
+        }
+    };
     let app = gtk::Application::builder()
-        .application_id("io.github.itshalti.ImmichSwipe")
+        .application_id(if read_only {
+            "io.github.itshalti.ImmichSwipe.ReadOnly"
+        } else {
+            "io.github.itshalti.ImmichSwipe"
+        })
         .build();
-    app.connect_activate(build);
-    app.run()
+    app.connect_activate(move |app| build(app, read_only));
+    app.run_with_args(&["immich-swipe"])
 }
 fn label(text: &str, class: &str) -> Label {
     let l = Label::new(Some(text));
@@ -29,18 +41,19 @@ fn button(text: &str, class: &str) -> Button {
     b.add_css_class(class);
     b
 }
-fn build(app: &gtk::Application) {
+fn build(app: &gtk::Application, read_only: bool) {
     if let Some(window) = app.active_window() {
         window.present();
         return;
     }
-    let (tx, rx) = session::start();
-    build_ui(app, tx, rx);
+    let (tx, rx) = session::start(read_only);
+    build_ui(app, tx, rx, read_only);
 }
 fn build_ui(
     app: &gtk::Application,
     tx: std::sync::mpsc::Sender<Action>,
     rx: std::sync::mpsc::Receiver<Event>,
+    read_only: bool,
 ) {
     let css = gtk::CssProvider::new();
     css.load_from_string(include_str!("style.css"));
@@ -51,7 +64,11 @@ fn build_ui(
     );
     let window = gtk::ApplicationWindow::builder()
         .application(app)
-        .title("Immich Swipe")
+        .title(if read_only {
+            "Immich Swipe · Read only"
+        } else {
+            "Immich Swipe"
+        })
         .default_width(980)
         .default_height(740)
         .build();
@@ -74,7 +91,10 @@ fn build_ui(
         .build();
     login.append(&url);
     login.append(&key);
-    login.append(&label(en::ACCESS, "muted"));
+    login.append(&label(
+        if read_only { en::READ_ONLY } else { en::ACCESS },
+        "muted",
+    ));
     let connect = button("Connect", "keep");
     login.append(&connect);
     let message = label(en::SECURITY, "warning");
@@ -384,20 +404,24 @@ fn build_ui(
                         }
                     }
                     keep.set_sensitive(ready);
-                    trash.set_sensitive(ready && safe);
-                    retry.set_visible(remaining > 0 && (!ready || !safe));
+                    trash.set_sensitive(ready && safe && !read_only);
+                    retry.set_visible(remaining > 0 && (!ready || (!safe && !read_only)));
                     skip.set_visible(remaining > 0 && !ready);
-                    status.set_text(&format!(
-                        "{}{}",
-                        if saved { "" } else { en::UNSAVED },
-                        if saved {
-                            note
-                        } else if safe {
-                            ""
-                        } else {
-                            "  ·  Trash disabled"
-                        }
-                    ));
+                    if read_only {
+                        status.set_text("Read only   ·   Keep →    Ctrl+Z  Undo");
+                    } else {
+                        status.set_text(&format!(
+                            "{}{}",
+                            if saved { "" } else { en::UNSAVED },
+                            if saved {
+                                note
+                            } else if safe {
+                                ""
+                            } else {
+                                "  ·  Trash disabled"
+                            }
+                        ));
+                    }
                 }
             }
         }
@@ -446,7 +470,7 @@ mod ui_tests {
         app.register(None::<&gtk::gio::Cancellable>).unwrap();
         let (send, events) = channel();
         let (actions, recv) = channel();
-        build_ui(&app, actions, events);
+        build_ui(&app, actions, events, false);
         let win = app.active_window().unwrap();
         let get = |s| button_in(win.upcast_ref(), s).unwrap();
         send.send(Event::Saved(None)).unwrap();
