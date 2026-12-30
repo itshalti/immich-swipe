@@ -1,7 +1,7 @@
 # Immich Swipe
 
 A Linux desktop client for reviewing one random Immich photo or video at a time.
-Version **1.0.1** supports stable Immich 4.0.x. The [interface release checks](docs/1.0.1-checks.md) used an isolated Immich 4.0.1 server with generated media. The [1.0.0 checks](docs/1.0-checks.md) covered both 4.0.0 and 4.0.1. Start with the offline demo.
+Version **1.0.2** supports stable Immich 4.0.x. The [theme release checks](docs/1.0.2-checks.md) used an isolated Immich 4.0.1 server with generated media. The [1.0.0 checks](docs/1.0-checks.md) covered both 4.0.0 and 4.0.1. Start with the offline demo.
 
 ## Build from source
 
