@@ -63,7 +63,13 @@ fn decision(text: &str, key: &str, class: &str) -> Button {
     b.add_css_class(class);
     b.update_property(&[
         gtk::accessible::Property::Label(text),
-        gtk::accessible::Property::KeyShortcuts(key),
+        gtk::accessible::Property::KeyShortcuts(match key {
+            "←" => "ArrowLeft",
+            "→" => "ArrowRight",
+            "↑" => "ArrowUp",
+            "Ctrl+Z" => "Control+Z",
+            _ => key,
+        }),
     ]);
     let row = Row::new(Horizontal, 12);
     row.set_halign(Align::Center);
@@ -685,8 +691,10 @@ fn build_ui(
                         status.set_text("");
                     } else if saved {
                         status.set_text(note)
-                    } else if safe {
+                    } else if safe && note.is_empty() {
                         status.set_text(tr("unsaved"))
+                    } else if safe {
+                        status.set_text(&format!("{}\n{note}", tr("unsaved")))
                     } else {
                         status.set_text(&format!("{}  ·  {}", tr("unsaved"), tr("disabled")))
                     }
@@ -853,7 +861,7 @@ mod ui_tests {
                 remaining: 1,
                 undo: false,
                 safe: true,
-                saved: true,
+                saved: false,
             })
             .unwrap();
             pump();
@@ -869,6 +877,10 @@ mod ui_tests {
             }
             assert!(stream.error().is_none(), "{:?}", stream.error());
             assert!(stream.timestamp() > 0 && !stream.is_muted());
+            assert!(shows(
+                win.upcast_ref(),
+                &format!("{}\n{}", tr("unsaved"), tr("video_hint"))
+            ));
             stream.set_volume(0.375);
             toggle_mute(&stream);
             pump();
