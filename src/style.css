@@ -27,6 +27,12 @@ button.trash:hover { background-color: alpha(@swipe_error, 0.20); }
 .keycap { font-size: 13px; font-weight: 500; padding: 2px 6px; min-width: 12px; border-radius: 5px; background: alpha(currentColor, 0.06); border: 1px solid alpha(currentColor, 0.24); }
 .stage { background: @swipe_panel; border-radius: 12px; }
 .stage .figure { font-size: 16px; color: @swipe_secondary; }
+.stage video controls scalebutton > button {
+  background: transparent; border: none; padding: 10px 12px;
+  color: #faf9f5; -gtk-icon-size: 20px; -gtk-icon-shadow: 0 1px 3px rgba(0,0,0,0.8);
+}
+.stage video controls scalebutton > button:hover,
+.stage video controls scalebutton > button:checked { color: #ffb59d; }
 progressbar trough, progressbar progress { min-height: 4px; border: none; border-radius: 2px; }
 progressbar trough { background: @swipe_border; }
 progressbar progress { min-width: 2px; background: @clay; }
