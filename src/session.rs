@@ -25,12 +25,18 @@ pub enum Action {
     Reset,
     Disconnect,
 }
+#[derive(Clone)]
+pub enum MediaKind {
+    Video,
+    Preview,
+    Original(Server, String),
+}
 pub enum Event {
     Summary(Box<Snapshot>),
     Saved(Option<Login>),
     LoginError(&'static str),
     Ready {
-        item: Option<(String, bool, Result<NamedTempFile>)>,
+        item: Option<(String, MediaKind, Result<NamedTempFile>)>,
         remaining: usize,
         undo: bool,
         safe: bool,
@@ -257,7 +263,11 @@ impl Session {
     fn show(&self, events: &Sender<Event>) -> Event {
         let item = self.todo.last().map(|a| {
             let Source::Immich(api) = &self.source else {
-                return (a.original_file_name.clone(), false, crate::demo::render(a));
+                return (
+                    a.original_file_name.clone(),
+                    MediaKind::Preview,
+                    crate::demo::render(a),
+                );
             };
             let (cancel, rx) = channel();
             let _ = events.send(Event::Transfer(cancel));
@@ -272,7 +282,14 @@ impl Session {
                 }
                 true
             });
-            (a.original_file_name.clone(), a.video(), result)
+            let kind = if a.video() {
+                MediaKind::Video
+            } else if api.can_download() {
+                MediaKind::Original(api.clone(), a.id.clone())
+            } else {
+                MediaKind::Preview
+            };
+            (a.original_file_name.clone(), kind, result)
         });
         let _ = events.send(Event::Summary(Box::new(Snapshot {
             filters: self.filters.clone(),
@@ -482,8 +499,8 @@ mod demo_tests {
             assert_eq!(remaining, count);
             assert_eq!(undo, can_undo);
             assert!(safe);
-            item.map(|(_name, video, file)| {
-                assert!(!video);
+            item.map(|(_name, kind, file)| {
+                assert!(matches!(kind, MediaKind::Preview));
                 let bytes = std::fs::read(file.unwrap().path()).unwrap();
                 assert!(bytes.starts_with(b"\x89PNG"));
                 bytes

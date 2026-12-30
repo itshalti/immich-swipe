@@ -27,6 +27,7 @@ pub struct Server {
     client: Client,
     base: String,
     delete: bool,
+    download: bool,
     album_access: bool,
     user_access: bool,
     key_id: Option<String>,
@@ -139,6 +140,7 @@ impl Server {
             client,
             base,
             delete: false,
+            download: false,
             album_access: false,
             user_access: false,
             key_id: None,
@@ -158,6 +160,7 @@ impl Server {
             return Err("asset_access");
         }
         api.delete = allow_changes && can("asset.delete");
+        api.download = can("asset.download");
         api.album_access = can("album.read");
         api.user_access = can("user.read");
         api.key_id = key["id"].as_str().map(str::to_owned);
@@ -249,25 +252,51 @@ impl Server {
     pub fn download_with_progress(
         &self,
         a: &Asset,
-        mut progress: impl FnMut(u64, Option<u64>) -> bool,
+        progress: impl FnMut(u64, Option<u64>) -> bool,
     ) -> Result<NamedTempFile> {
         let path = if a.video() {
             "video/playback"
         } else {
             "thumbnail?size=preview"
         };
+        let limit = if a.video() { 2_u64 << 30 } else { 64_u64 << 20 };
+        let mut file = NamedTempFile::new().map_err(|_| MEDIA)?;
+        self.transfer(&a.id, path, limit, &mut file, progress)?;
+        Ok(file)
+    }
+    pub fn can_download(&self) -> bool {
+        self.download
+    }
+    pub fn original_photo(&self, id: &str, file: &mut NamedTempFile) -> Result<()> {
+        if !self.download
+            || id.is_empty()
+            || !id.bytes().all(|c| c.is_ascii_hexdigit() || c == b'-')
+        {
+            return Err(KEY);
+        }
+        self.transfer(id, "original", 2_u64 << 30, file, |_, _| true)
+    }
+    fn transfer(
+        &self,
+        id: &str,
+        path: &str,
+        limit: u64,
+        file: &mut NamedTempFile,
+        mut progress: impl FnMut(u64, Option<u64>) -> bool,
+    ) -> Result<()> {
         let mut response = checked(
             self.client
-                .get(format!("{}/assets/{}/{path}", self.base, a.id))
+                .get(format!("{}/assets/{id}/{path}", self.base))
                 .timeout(Duration::from_secs(180))
                 .send(),
         )?;
-        let limit = if a.video() { 2_u64 << 30 } else { 64_u64 << 20 };
+        if response.status() != reqwest::StatusCode::OK {
+            return Err(MEDIA);
+        }
         let total = response.content_length();
         if total.is_some_and(|s| s > limit) {
             return Err(MEDIA);
         }
-        let mut file = NamedTempFile::new().map_err(|_| MEDIA)?;
         let mut buf = vec![0; 64 * 1024];
         let mut size = 0;
         loop {
@@ -287,7 +316,7 @@ impl Server {
         if size == 0 || total.is_some_and(|expected| size != expected) {
             return Err(MEDIA);
         }
-        Ok(file)
+        Ok(())
     }
     fn trash_state(&self, a: &Asset) -> Option<bool> {
         let current = self.get(&format!("/assets/{}", a.id)).ok()?;

@@ -58,11 +58,13 @@ sign-in screen. It does not erase the saved login.
 | Play, pause or replay | Space |
 | Mute or unmute | M |
 | Seek | Video timeline |
-| Save video to this computer | Download icon beside the filename |
+| Save photo or video to this computer | Download icon beside the filename |
 
 Space resumes a paused video or restarts a finished video from the beginning.
 To save a local copy, choose a new filename in the save dialog. Existing files
-are preserved. The copy uses the current playback file, which Immich may have
+are preserved. Add `asset.download` to your API key and reconnect to save original
+photos. Without this permission, the dialog offers the displayed preview instead.
+The video copy uses the current playback file, which Immich may have
 transcoded. Saving leaves the review decision unchanged.
 
 The client checks the trash setting before each deletion and sends a single
@@ -76,7 +78,7 @@ preview or playback file to a private temporary file before displaying it.
 The loading screen shows transfer progress. Cancel stops at a chunk boundary.
 Use Retry or Skip afterwards. Cancellation leaves the item unchanged in Immich.
 Large libraries and videos can take time. Limits are 64 MiB per photo preview
-and 2 GiB per video.
+and 2 GiB per original photo or video.
 
 ## Filters and history
 

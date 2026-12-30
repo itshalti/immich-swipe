@@ -283,3 +283,33 @@ fn minimal_profile_and_uncertain_favorites() {
     }
     assert!(h.join().unwrap().iter().all(|s| s.starts_with("GET ")));
 }
+
+#[test]
+fn photo_original_needs_permission_and_a_complete_response() {
+    let (api, requests) = server(vec![]);
+    let mut file = NamedTempFile::new().unwrap();
+    assert!(!api.can_download());
+    assert_eq!(api.original_photo("abc", &mut file), Err(KEY));
+    assert_eq!(requests.join().unwrap().len(), 2);
+
+    let (url, requests) = mock(vec![
+        (200, VERSION.into()),
+        (
+            200,
+            r#"{"permissions":["asset.read","asset.view","asset.download"]}"#.into(),
+        ),
+        (206, "partial".into()),
+        (200, "full-resolution".into()),
+    ]);
+    let api = Server::read_only(&url, "test-only").unwrap();
+    assert!(api.can_download());
+    assert!(api.original_photo("abc", &mut file).is_err());
+    api.original_photo("abc", &mut file).unwrap();
+    assert_eq!(std::fs::read(file.path()).unwrap(), b"full-resolution");
+    let requests = requests.join().unwrap();
+    assert!(
+        requests[2..]
+            .iter()
+            .all(|r| r.starts_with("GET /api/assets/abc/original "))
+    );
+}

@@ -1,9 +1,9 @@
 mod demo;
 use immich_swipe::i18n::{decimal, tr};
+mod media;
 mod panel;
 mod session;
 mod theme;
-mod video;
 use gtk::{
     Align, Box as Row, Button, Label,
     Orientation::{Horizontal, Vertical},
@@ -11,7 +11,7 @@ use gtk::{
     prelude::*,
 };
 use immich_swipe::storage::Login;
-use session::{Action, Event, Mode};
+use session::{Action, Event, MediaKind, Mode};
 use std::time::Duration;
 
 fn main() -> glib::ExitCode {
@@ -299,9 +299,10 @@ fn build_ui(
     picture.set_content_fit(gtk::ContentFit::Contain);
     let video = gtk::Video::new();
     video.set_autoplay(true);
-    video::hide_duplicate_play(video.upcast_ref());
-    let save_video = video::save_button(&window, &video, &name);
-    top.insert_child_after(&save_video, Some(&name));
+    media::hide_duplicate_play(video.upcast_ref());
+    let media = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let save_media = media::save_button(&window, &video, &name, media.clone());
+    top.insert_child_after(&save_media, Some(&name));
     let empty = label(tr("busy"), "muted");
     stage.add_named(&picture, Some("picture"));
     stage.add_named(&video, Some("video"));
@@ -428,7 +429,6 @@ fn build_ui(
             }
         });
     }
-    let media = std::rc::Rc::new(std::cell::RefCell::new(None));
     change.connect_clicked({
         let media = media.clone();
         let preview = picture.clone();
@@ -548,7 +548,7 @@ fn build_ui(
                     message.set_text(tr(e));
                 }
                 Event::Loading => {
-                    save_video.set_visible(false);
+                    save_media.set_visible(false);
                     key.set_text("");
                     pages.set_visible_child_name("loading");
                     amount.set_text(tr("busy"));
@@ -637,20 +637,19 @@ fn build_ui(
                     }
                     undo.set_sensitive(can_undo);
                     let mut ready = false;
-                    save_video.set_visible(false);
+                    save_media.set_visible(false);
                     let mut note = if safe { "" } else { tr("block") };
                     match item {
                         None => {
                             name.set_text("");
                             stage.set_visible_child_name("finish");
                         }
-                        Some((title, is_video, result)) => {
+                        Some((title, kind, result)) => {
                             name.set_text(&title);
                             match result {
                                 Err(e) => empty.set_text(tr(e)),
                                 Ok(file) => {
-                                    if is_video {
-                                        save_video.set_visible(true);
+                                    if matches!(kind, MediaKind::Video) {
                                         let stream = gtk::MediaFile::new();
                                         let controls = (
                                             trash.clone(),
@@ -696,7 +695,10 @@ fn build_ui(
                                     } else {
                                         empty.set_text(tr("image_error"))
                                     }
-                                    media.replace(Some(file));
+                                    media::configure(&save_media, &kind);
+                                    save_media
+                                        .set_visible(ready || matches!(kind, MediaKind::Video));
+                                    media.replace(Some((kind, file)));
                                 }
                             }
                         }
@@ -811,7 +813,7 @@ mod ui_tests {
             pix.savev(f.path(), "png", &[]).unwrap();
             send.send(Event::Loading).unwrap();
             send.send(Event::Ready {
-                item: Some(("Sample".into(), false, Ok(f))),
+                item: Some(("Sample".into(), MediaKind::Preview, Ok(f))),
                 remaining: 2,
                 undo: true,
                 safe,
@@ -828,7 +830,7 @@ mod ui_tests {
         get(tr("cancel")).emit_clicked();
         assert!(wait.try_recv().is_ok());
         send.send(Event::Ready {
-            item: Some(("Sample".into(), false, Err("cancelled"))),
+            item: Some(("Sample".into(), MediaKind::Preview, Err("cancelled"))),
             remaining: 1,
             undo: false,
             safe: true,
@@ -883,7 +885,7 @@ mod ui_tests {
             std::fs::copy(path, f.path()).unwrap();
             send.send(Event::Loading).unwrap();
             send.send(Event::Ready {
-                item: Some(("Video".into(), true, Ok(f))),
+                item: Some(("Video".into(), MediaKind::Video, Ok(f))),
                 remaining: 1,
                 undo: false,
                 safe: true,
