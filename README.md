@@ -58,6 +58,12 @@ sign-in screen. It does not erase the saved login.
 | Play, pause or replay | Space |
 | Mute or unmute | M |
 | Seek | Video timeline |
+| Save video to this computer | Download icon beside the filename |
+
+Space resumes a paused video or restarts a finished video from the beginning.
+To save a local copy, choose a new filename in the save dialog. Existing files
+are preserved. The copy uses the current playback file, which Immich may have
+transcoded. Saving leaves the review decision unchanged.
 
 The client checks the trash setting before each deletion and sends a single
 asset ID with `force: false`. A failed or negative check blocks the request.

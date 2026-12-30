@@ -3,6 +3,7 @@ use immich_swipe::i18n::{decimal, tr};
 mod panel;
 mod session;
 mod theme;
+mod video;
 use gtk::{
     Align, Box as Row, Button, Label,
     Orientation::{Horizontal, Vertical},
@@ -104,6 +105,25 @@ fn at_end(stream: &gtk::MediaStream) -> bool {
         || (!stream.is_playing()
             && stream.duration() > 0
             && stream.timestamp() >= stream.duration().saturating_sub(2_000))
+}
+
+fn toggle_playback(stream: &gtk::MediaStream) {
+    if at_end(stream) {
+        // Reopen the local playback file to clear the backend’s end-of-stream state.
+        if let Some(media) = stream.downcast_ref::<gtk::MediaFile>()
+            && let Some(file) = media.file()
+        {
+            media.clear();
+            media.set_file(Some(&file));
+        } else {
+            stream.seek(0);
+        }
+        stream.play();
+    } else if stream.is_playing() {
+        stream.pause();
+    } else {
+        stream.play();
+    }
 }
 
 fn hold_last_frame(stream: &gtk::MediaFile) {
@@ -279,6 +299,9 @@ fn build_ui(
     picture.set_content_fit(gtk::ContentFit::Contain);
     let video = gtk::Video::new();
     video.set_autoplay(true);
+    video::hide_duplicate_play(video.upcast_ref());
+    let save_video = video::save_button(&window, &video, &name);
+    top.insert_child_after(&save_video, Some(&name));
     let empty = label(tr("busy"), "muted");
     stage.add_named(&picture, Some("picture"));
     stage.add_named(&video, Some("video"));
@@ -494,13 +517,8 @@ fn build_ui(
                     if let Some(stream) = video.media_stream() {
                         if k != gdk::Key::space {
                             toggle_mute(&stream)
-                        } else if stream.is_playing() {
-                            stream.pause()
                         } else {
-                            if at_end(&stream) {
-                                stream.seek(0)
-                            }
-                            stream.play()
+                            toggle_playback(&stream)
                         }
                     }
                 }
@@ -530,6 +548,7 @@ fn build_ui(
                     message.set_text(tr(e));
                 }
                 Event::Loading => {
+                    save_video.set_visible(false);
                     key.set_text("");
                     pages.set_visible_child_name("loading");
                     amount.set_text(tr("busy"));
@@ -618,6 +637,7 @@ fn build_ui(
                     }
                     undo.set_sensitive(can_undo);
                     let mut ready = false;
+                    save_video.set_visible(false);
                     let mut note = if safe { "" } else { tr("block") };
                     match item {
                         None => {
@@ -630,6 +650,7 @@ fn build_ui(
                                 Err(e) => empty.set_text(tr(e)),
                                 Ok(file) => {
                                     if is_video {
+                                        save_video.set_visible(true);
                                         let stream = gtk::MediaFile::new();
                                         let controls = (
                                             trash.clone(),
@@ -906,6 +927,22 @@ mod ui_tests {
             pump();
             assert!(at_end(&stream));
             assert!(stream.timestamp() >= stream.duration() - 50_000);
+            assert!(recv.try_recv().is_err());
+            toggle_playback(&stream);
+            for _ in 0..20 {
+                pump();
+                if stream.is_playing()
+                    && stream.timestamp() > 0
+                    && stream.timestamp() < stream.duration() / 2
+                {
+                    break;
+                }
+            }
+            assert!(
+                stream.is_playing()
+                    && stream.timestamp() > 0
+                    && stream.timestamp() < stream.duration() / 2
+            );
             assert!(recv.try_recv().is_err());
             eprintln!("Video advanced, paused, resumed and ended without a decision.");
         }
