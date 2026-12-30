@@ -17,6 +17,10 @@ cargo build --release --locked
 ./target/release/immich-swipe --demo
 ```
 
+## Appearance
+
+Use the sun or moon button on the sign-in or review screen to switch themes without leaving the current item. The default is dark. The choice is saved in `$XDG_CONFIG_HOME/immich-swipe/theme` (normally `~/.config/immich-swipe/theme`), separately from review progress.
+
 ## Offline demo
 
 `--demo` starts with three locally generated cards. It never loads credentials, contacts Immich or reads your photos. Trash and Undo only affect the demo queue. Restart demo resets the cards.

@@ -2,6 +2,7 @@ mod demo;
 use immich_swipe::i18n::{decimal, tr};
 mod panel;
 mod session;
+mod theme;
 use gtk::{
     Align, Box as Row, Button, Label,
     Orientation::{Horizontal, Vertical},
@@ -138,13 +139,7 @@ fn build_ui(
 ) {
     let read_only = mode == Mode::ReadOnly;
     let demo = mode == Mode::Demo;
-    let css = gtk::CssProvider::new();
-    css.load_from_string(include_str!("style.css"));
-    gtk::style_context_add_provider_for_display(
-        &gdk::Display::default().unwrap(),
-        &css,
-        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
-    );
+    let [login_theme, review_theme] = theme::controls(glib::user_config_dir().join("immich-swipe"));
     let window = gtk::ApplicationWindow::builder()
         .application(app)
         .title(if demo {
@@ -164,7 +159,13 @@ fn build_ui(
     login.set_halign(Align::Center);
     login.set_valign(Align::Center);
     login.add_css_class("card");
-    login.append(&wordmark());
+    let header = Row::new(Horizontal, 8);
+    header.add_css_class("toolbar-row");
+    header.append(&wordmark());
+    login_theme.set_hexpand(true);
+    login_theme.set_halign(Align::End);
+    header.append(&login_theme);
+    login.append(&header);
     let intro = Row::new(Vertical, 4);
     intro.set_margin_top(8);
     for l in [label(tr("login"), "heading"), label(tr("intro"), "muted")] {
@@ -247,6 +248,7 @@ fn build_ui(
         "plain",
     );
     top.append(&change);
+    top.append(&review_theme);
     review.append(&top);
     let count = gtk::ProgressBar::new();
     let figures = label("", "figure");
@@ -262,6 +264,9 @@ fn build_ui(
         },
         "muted",
     );
+    if !demo && !read_only {
+        mode_label.add_css_class("success");
+    }
     mode_label.set_xalign(1.);
     let meta = Row::new(Horizontal, 16);
     meta.append(&figures);
@@ -987,5 +992,27 @@ mod ui_tests {
         assert!(shows(ro.upcast_ref(), tr("readonly_hint")));
         assert!(!shows(ro.upcast_ref(), tr("hint")));
         ro.close();
+
+        let config = tempfile::tempdir().unwrap();
+        let path = config.path().join("theme");
+        let [login, review] = theme::controls(config.path().into());
+        assert!(!path.exists());
+        assert_eq!(login.tooltip_text().as_deref(), Some(tr("light_theme")));
+        login.emit_clicked();
+        assert_eq!(review.tooltip_text().as_deref(), Some(tr("dark_theme")));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "light");
+        let [login, review] = theme::controls(config.path().into());
+        assert_eq!(login.tooltip_text().as_deref(), Some(tr("dark_theme")));
+        review.emit_clicked();
+        assert_eq!(login.tooltip_text().as_deref(), Some(tr("light_theme")));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "dark");
+        let [blocked, _] = theme::controls(path);
+        blocked.emit_clicked();
+        assert!(
+            blocked
+                .tooltip_text()
+                .unwrap()
+                .contains(tr("theme_unsaved"))
+        );
     }
 }
