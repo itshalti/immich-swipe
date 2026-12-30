@@ -11,7 +11,7 @@ use immich_swipe::filters::{Filters, Kind};
 use immich_swipe::i18n::tr;
 
 fn panel(parent: &gtk::ApplicationWindow, title: &str) -> (gtk::Window, Row) {
-    let body = Row::new(Vertical, 14);
+    let body = Row::new(Vertical, 16);
     for side in ["margin-top", "margin-bottom", "margin-start", "margin-end"] {
         body.set_property(side, 24i32);
     }
@@ -174,7 +174,7 @@ pub fn filters(
 pub fn stats(parent: &gtk::ApplicationWindow, data: &Snapshot, submit: impl Fn(Action) + 'static) {
     let (win, body) = panel(parent, tr("statistics"));
     let grid = gtk::Grid::builder()
-        .column_spacing(22)
+        .column_spacing(24)
         .row_spacing(12)
         .build();
     for (row, name) in [
@@ -197,7 +197,7 @@ pub fn stats(parent: &gtk::ApplicationWindow, data: &Snapshot, submit: impl Fn(A
         (2, tr("session"), data.session),
         (3, tr("lifetime"), data.lifetime),
     ] {
-        let heading = label(title, "brand");
+        let heading = label(title, "column");
         heading.set_wrap(false);
         heading.set_halign(Align::End);
         grid.attach(&heading, col, 0, 1, 1);
@@ -212,6 +212,7 @@ pub fn stats(parent: &gtk::ApplicationWindow, data: &Snapshot, submit: impl Fn(A
         .enumerate()
         {
             let value = gtk::Label::new(Some(text));
+            value.add_css_class("figure");
             value.set_xalign(1.);
             value.set_hexpand(true);
             grid.attach(&value, col, row as i32 + 1, 1, 1);

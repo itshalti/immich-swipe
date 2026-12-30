@@ -43,6 +43,41 @@ fn button(text: &str, class: &str) -> Button {
     b.add_css_class(class);
     b
 }
+fn wordmark() -> Row {
+    let row = Row::new(Horizontal, 8);
+    if let Ok(pixbuf) =
+        gtk::gdk_pixbuf::Pixbuf::from_read(std::io::Cursor::new(include_bytes!("mark.svg")))
+    {
+        let icon = gtk::Image::from_paintable(Some(&gdk::Texture::for_pixbuf(&pixbuf)));
+        icon.set_pixel_size(32);
+        row.append(&icon);
+    }
+    let name = label("Immich Swipe", "brand");
+    name.set_wrap(false);
+    row.append(&name);
+    row
+}
+
+fn decision(text: &str, key: &str, class: &str) -> Button {
+    let b = Button::new();
+    b.add_css_class(class);
+    b.update_property(&[
+        gtk::accessible::Property::Label(text),
+        gtk::accessible::Property::KeyShortcuts(key),
+    ]);
+    let row = Row::new(Horizontal, 12);
+    row.set_halign(Align::Center);
+    let cap = label(key, "keycap");
+    cap.set_wrap(false);
+    row.append(&Label::new(Some(text)));
+    if key == "←" {
+        row.prepend(&cap);
+    } else {
+        row.append(&cap);
+    }
+    b.set_child(Some(&row));
+    b
+}
 fn toggle_mute(stream: &gtk::MediaStream) {
     if stream.is_muted() || stream.volume() == 0.0 {
         if stream.volume() == 0.0 {
@@ -119,13 +154,18 @@ fn build_ui(
     let pages = gtk::Stack::new();
     pages.set_hhomogeneous(false);
     pages.set_vhomogeneous(false);
-    let login = Row::new(Vertical, 14);
+    let login = Row::new(Vertical, 16);
     login.set_halign(Align::Center);
     login.set_valign(Align::Center);
     login.add_css_class("card");
-    login.append(&label("IMMICH SWIPE", "brand"));
-    login.append(&label(tr("login"), "heading"));
-    login.append(&label(tr("intro"), "muted"));
+    login.append(&wordmark());
+    let intro = Row::new(Vertical, 4);
+    intro.set_margin_top(8);
+    for l in [label(tr("login"), "heading"), label(tr("intro"), "muted")] {
+        l.set_xalign(0.);
+        intro.append(&l);
+    }
+    login.append(&intro);
     let url = gtk::Entry::builder()
         .placeholder_text("https://photos.example.com")
         .build();
@@ -167,21 +207,25 @@ fn build_ui(
             b.set_label(tr("cancelling"));
         }
     });
-    loading.append(&label("IMMICH SWIPE", "brand"));
+    let mark = wordmark();
+    mark.set_halign(Align::Center);
+    loading.append(&mark);
     loading.append(&amount);
     loading.append(&progress);
     loading.append(&cancel);
     pages.add_named(&loading, Some("loading"));
     let review = Row::new(Vertical, 12);
     for side in ["margin-top", "margin-bottom", "margin-start", "margin-end"] {
-        review.set_property(side, 18i32)
+        review.set_property(side, 20i32)
     }
-    let top = Row::new(Horizontal, 12);
-    let brand = label("IMMICH SWIPE", "brand");
-    brand.set_wrap(false);
-    top.append(&brand);
+    let top = Row::new(Horizontal, 4);
+    top.add_css_class("toolbar-row");
+    top.append(&wordmark());
     let name = Label::new(None);
     name.set_hexpand(true);
+    name.add_css_class("filename");
+    name.set_margin_start(12);
+    name.set_margin_end(12);
     name.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
     top.append(&name);
     let filters = button(tr("filters"), "plain");
@@ -199,8 +243,23 @@ fn build_ui(
     top.append(&change);
     review.append(&top);
     let count = gtk::ProgressBar::new();
-    count.set_show_text(true);
-    review.append(&count);
+    let figures = label("", "figure");
+    figures.set_hexpand(true);
+    figures.set_xalign(0.);
+    let mode_label = label(
+        if demo {
+            tr("demo_hint")
+        } else if read_only {
+            tr("readonly_hint")
+        } else {
+            tr("hint")
+        },
+        "muted",
+    );
+    mode_label.set_xalign(1.);
+    let meta = Row::new(Horizontal, 16);
+    meta.append(&figures);
+    meta.append(&mode_label);
     let stage = gtk::Stack::new();
     stage.set_vexpand(true);
     stage.add_css_class("stage");
@@ -213,10 +272,10 @@ fn build_ui(
     stage.add_named(&picture, Some("picture"));
     stage.add_named(&video, Some("video"));
     stage.add_named(&empty, Some("empty"));
-    let finish = Row::new(Vertical, 18);
+    let finish = Row::new(Vertical, 16);
     finish.set_halign(Align::Center);
     finish.set_valign(Align::Center);
-    let summary = label("", "muted");
+    let summary = label("", "figure");
     summary.set_justify(gtk::Justification::Center);
     let again = button(tr("change"), "keep");
     again.set_halign(Align::Center);
@@ -229,16 +288,23 @@ fn build_ui(
     finish.append(&again);
     stage.add_named(&finish, Some("finish"));
     review.append(&stage);
+    let progress_area = Row::new(Vertical, 8);
+    progress_area.append(&meta);
+    progress_area.append(&count);
+    review.append(&progress_area);
     let status = label("", "muted");
+    status.set_visible(false);
+    status.connect_label_notify(|s| s.set_visible(!s.label().is_empty()));
     review.append(&status);
     let actions = Row::new(Horizontal, 12);
     actions.set_halign(Align::Center);
-    let trash = button(tr("trash"), "trash");
-    let undo = button(tr("undo"), "plain");
-    let keep = button(tr("keep"), "keep");
+    actions.set_margin_top(4);
+    let trash = decision(tr("trash"), "←", "trash");
+    let undo = decision(tr("undo"), "Ctrl+Z", "plain");
+    let keep = decision(tr("keep"), "→", "keep");
     let retry = button(tr("retry"), "plain");
-    let skip = button(tr("skip"), "plain");
-    for b in [&trash, &undo, &keep, &retry, &skip] {
+    let skip = decision(tr("skip"), "↑", "plain");
+    for b in [&trash, &undo, &skip, &retry, &keep] {
         actions.append(b)
     }
     review.append(&actions);
@@ -490,11 +556,11 @@ fn build_ui(
                     let reviewed = s.reviewed();
                     let total = reviewed + data.remaining as u64;
                     count.set_fraction(reviewed as f64 / total.max(1) as f64);
-                    count.set_text(Some(
+                    figures.set_text(
                         &tr("progress")
                             .replace("{reviewed}", &reviewed.to_string())
                             .replace("{left}", &data.remaining.to_string()),
-                    ));
+                    );
                     summary.set_text(&if reviewed == 0 {
                         tr("empty").to_owned()
                     } else {
@@ -508,6 +574,8 @@ fn build_ui(
                     snapshot.replace(Some(*data));
                 }
                 Event::Failed(e) => {
+                    mode_label.set_visible(demo || read_only);
+                    status.add_css_class("warning");
                     status.set_text(tr(e));
                     review.set_sensitive(true);
                     if e == immich_swipe::history::RECONNECT {
@@ -531,13 +599,15 @@ fn build_ui(
                 } => {
                     pending.borrow_mut().take();
                     pages.set_visible_child_name("review");
+                    mode_label.set_visible(true);
+                    status.remove_css_class("warning");
                     review.set_sensitive(true);
                     for control in [&skip, &retry, &filters, &stats, &again] {
                         control.set_sensitive(true);
                     }
                     undo.set_sensitive(can_undo);
                     let mut ready = false;
-                    let mut note = if safe { tr("hint") } else { tr("block") };
+                    let mut note = if safe { "" } else { tr("block") };
                     match item {
                         None => {
                             name.set_text("");
@@ -611,10 +681,8 @@ fn build_ui(
                         } else {
                             tr("choose")
                         });
-                    } else if demo {
-                        status.set_text(tr("demo_hint"));
-                    } else if read_only {
-                        status.set_text(tr("readonly_hint"));
+                    } else if demo || read_only {
+                        status.set_text("");
                     } else if saved {
                         status.set_text(note)
                     } else if safe {
@@ -637,7 +705,14 @@ mod ui_tests {
 
     fn button_in(w: &gtk::Widget, text: &str) -> Option<Button> {
         if let Some(b) = w.downcast_ref::<Button>()
-            && b.label().is_some_and(|s| s == text)
+            && (b.label().is_some_and(|s| s == text)
+                || b.child().is_some_and(|row| {
+                    row.observe_children()
+                        .iter::<glib::Object>()
+                        .flatten()
+                        .filter_map(|obj| obj.downcast::<Label>().ok())
+                        .any(|l| l.label() == text)
+                }))
         {
             return Some(b.clone());
         }
@@ -649,6 +724,22 @@ mod ui_tests {
             child = c.next_sibling();
         }
         None
+    }
+    fn shows(w: &gtk::Widget, text: &str) -> bool {
+        if !w.is_mapped() {
+            return false;
+        }
+        if let Some(l) = w.downcast_ref::<Label>() {
+            return l.label() == text;
+        }
+        let mut child = w.first_child();
+        while let Some(c) = child {
+            if shows(&c, text) {
+                return true;
+            }
+            child = c.next_sibling();
+        }
+        false
     }
     fn pump() {
         let context = glib::MainContext::default();
@@ -715,6 +806,8 @@ mod ui_tests {
         get(tr("retry")).emit_clicked();
         assert!(matches!(recv.try_recv(), Ok(Action::Retry)));
         ready(false);
+        assert!(shows(win.upcast_ref(), tr("hint")));
+        assert!(shows(win.upcast_ref(), "Ctrl+Z"));
         assert!(!get(tr("trash")).is_sensitive());
         get(tr("trash")).emit_clicked();
         assert!(recv.try_recv().is_err());
@@ -799,6 +892,12 @@ mod ui_tests {
             assert!(recv.try_recv().is_err());
             eprintln!("Video advanced, paused, resumed and ended without a decision.");
         }
+        send.send(Event::Failed(immich_swipe::history::RECONNECT))
+            .unwrap();
+        pump();
+        assert!(!shows(win.upcast_ref(), tr("hint")));
+        assert!(shows(win.upcast_ref(), tr("reconnect")));
+        assert!(!get(tr("trash")).is_sensitive());
         win.close();
         pump();
         let (actions, events) = session::start(Mode::Demo);
@@ -815,6 +914,8 @@ mod ui_tests {
             panic!("Demo did not open a card")
         };
         wait_for_card();
+        assert!(shows(demo.upcast_ref(), tr("demo_hint")));
+        assert!(!shows(demo.upcast_ref(), tr("hint")));
         assert!(!control(tr("connect")).is_mapped());
         assert!(!control(tr("undo")).is_sensitive());
         control(tr("trash")).emit_clicked();
@@ -856,5 +957,23 @@ mod ui_tests {
         wait_for_card();
         assert!(!control(tr("undo")).is_sensitive());
         demo.close();
+        pump();
+        let (send, events) = channel();
+        let (actions, _recv) = channel();
+        build_ui(&app, actions, events, Mode::ReadOnly);
+        let ro = app.active_window().unwrap();
+        send.send(Event::Loading).unwrap();
+        send.send(Event::Ready {
+            item: None,
+            remaining: 0,
+            undo: false,
+            safe: false,
+            saved: false,
+        })
+        .unwrap();
+        pump();
+        assert!(shows(ro.upcast_ref(), tr("readonly_hint")));
+        assert!(!shows(ro.upcast_ref(), tr("hint")));
+        ro.close();
     }
 }
